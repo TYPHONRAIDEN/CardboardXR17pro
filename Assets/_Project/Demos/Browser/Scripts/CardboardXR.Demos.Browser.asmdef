@@ -1,0 +1,15 @@
+{
+  "name": "CardboardXR.Demos.Browser",
+  "rootNamespace": "CardboardXR.Demos.Browser",
+  "references": [
+    "CardboardXR.Demos",
+    "CardboardXR.Hands",
+    "CardboardXR.Interaction",
+    "CardboardXR.Stereo",
+    "CardboardXR.UI",
+    "Unity.TextMeshPro",
+    "Unity.InputSystem",
+    "Unity.XR.Interaction.Toolkit"
+  ],
+  "autoReferenced": true
+}
