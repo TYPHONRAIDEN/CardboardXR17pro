@@ -179,6 +179,15 @@ namespace ProjectBootstrap
             return scenes.ToArray();
         }
 
+        public static void PrepareCloudBuild()
+        {
+            var scenes = BuildScenes();
+            var list = new System.Collections.Generic.List<UnityEditor.EditorBuildSettingsScene>();
+            foreach (var path in scenes)
+                list.Add(new UnityEditor.EditorBuildSettingsScene(path, true));
+            UnityEditor.EditorBuildSettings.scenes = list.ToArray();
+        }
+
         static DemoCatalog BuildCoreScene()
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
