@@ -9,7 +9,7 @@ namespace ProjectBootstrap
 {
     // Kept for recovery, but deliberately disabled: Flight Simulator replaces Basketball in the
     // product catalog. Making the setup abstract stops DemoScenes from adding it back automatically.
-    abstract class BasketballSetup : DemoSetup
+    class BasketballSetup : DemoSetup
     {
         const float FloorY = -DemoAssets.EyeHeight;
         const float RimZ = 3.05f;
