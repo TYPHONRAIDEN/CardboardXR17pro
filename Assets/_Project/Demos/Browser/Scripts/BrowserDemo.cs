@@ -157,7 +157,11 @@ namespace CardboardXR.Demos.Browser
             rb.isKinematic = true;
             var grab = rootGo.AddComponent<XRGrabInteractable>();
             grab.colliders.Add(grabCol);
-            grab.movementType = XRBaseInteractable.MovementType.Instantaneous;
+            grab.movementType = XRBaseInteractable.MovementType.Kinematic;
+            grab.useDynamicAttach = true;
+            grab.smoothPosition = true;
+            grab.smoothPositionAmount = 12f;
+            grab.trackRotation = false;
             grab.throwOnDetach = false;
         }
         void RecenterWindow()
