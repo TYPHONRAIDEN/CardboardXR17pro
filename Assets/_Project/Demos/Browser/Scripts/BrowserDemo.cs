@@ -29,7 +29,7 @@ namespace CardboardXR.Demos.Browser
         AndroidJavaObject m_Activity;
         AndroidJavaObject m_Bitmap;
         AndroidJavaObject m_Handler;
-        AndroidJavaObject m_CopyListener;
+        AndroidJavaProxy m_CopyListener;
         byte[] m_PixelBuffer;
         bool m_FrameReady;
         bool m_CopyInFlight;
@@ -666,9 +666,12 @@ namespace CardboardXR.Demos.Browser
                     {
                         string query = list.Call<string>("get", 0);
                         string encoded = Uri.EscapeDataString(query);
+                        string googleBase = "https://google.com" + "/search?q=";
+                        string ytBase = "https://youtube.com" + "/results?search_query=";
                         string searchUrl = m_Owner.m_CurrentUrl.Contains("google.")
-                            ? "https://google.com" + encoded
-                            : "https://youtube.com" + encoded;
+                            ? googleBase + encoded
+                            : ytBase + encoded;
+
                         m_Owner.LoadUrl(searchUrl);
                     }
                 }
