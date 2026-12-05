@@ -1,10 +1,10 @@
 using System;
 using CardboardXR.Demos;
+using CardboardXR.Interaction;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
-using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace CardboardXR.Demos.Browser
 {
@@ -81,24 +81,22 @@ namespace CardboardXR.Demos.Browser
             m_WindowRoot = rootGo.transform;
             RecenterWindow();
 
-            // Main WorldSpace UI Canvas (uses UI/Default shader - never pink in URP, works with CardboardXR raycaster!)
+            // Main WorldSpace Canvas using CardboardXR's GazeCanvas for gaze & hand-pinch clicks!
             var canvasGo = new GameObject("BrowserCanvas");
             canvasGo.transform.SetParent(m_WindowRoot, false);
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = Camera.main;
-            canvasGo.AddComponent<GraphicRaycaster>();
-            canvasGo.AddComponent<TrackedDeviceGraphicRaycaster>();
+            canvasGo.AddComponent<GazeCanvas>();
 
             var rt = canvasGo.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(1320f, 860f);
             canvasGo.transform.localScale = Vector3.one * 0.0012f;
 
-            // Dark Vision Pro Glass Frame
+            // Vision Pro Glass Frame
             var bg = canvasGo.AddComponent<Image>();
             bg.color = new Color(0.08f, 0.09f, 0.12f, 0.96f);
 
-            // Interactive 16:9 Web Screen (RawImage + Button for CardboardXR gaze/pinch clicks)
+            // 16:9 Interactive Web Screen
             var screenGo = new GameObject("WebScreen");
             screenGo.transform.SetParent(canvasGo.transform, false);
             var screenRt = screenGo.AddComponent<RectTransform>();
@@ -137,9 +135,9 @@ namespace CardboardXR.Demos.Browser
             m_UrlLabel.fontSize = 18;
             m_UrlLabel.alignment = TextAnchor.MiddleLeft;
             m_UrlLabel.color = new Color(0.8f, 0.85f, 0.95f, 1f);
-            m_UrlLabel.text = "youtube.com";
+            m_UrlLabel.text = "https://youtube.com";
 
-            // Bottom Grab Bar Pill (pinch & drag to move window in 3D space)
+            // Bottom Vision Grab Pill (pinch & drag to move window in 3D space)
             var grabGo = new GameObject("VisionGrabBar");
             grabGo.transform.SetParent(m_WindowRoot, false);
             grabGo.transform.localPosition = new Vector3(0f, -0.56f, 0f);
@@ -219,15 +217,14 @@ namespace CardboardXR.Demos.Browser
                 return;
 
             var rt = m_ScreenImage.rectTransform;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, data.position, data.pressEventCamera, out Vector2 localPt))
-            {
-                Rect r = rt.rect;
-                float u = Mathf.Clamp01((localPt.x - r.x) / r.width);
-                float v = Mathf.Clamp01(1f - ((localPt.y - r.y) / r.height));
-                int px = Mathf.RoundToInt(u * TexWidth);
-                int py = Mathf.RoundToInt(v * TexHeight);
-                SendTouchClick(px, py);
-            }
+            Vector3 worldHit = data.pointerCurrentRaycast.worldPosition;
+            Vector2 localPt = rt.InverseTransformPoint(worldHit);
+            Rect r = rt.rect;
+            float u = Mathf.Clamp01((localPt.x - r.x) / r.width);
+            float v = Mathf.Clamp01(1f - ((localPt.y - r.y) / r.height));
+            int px = Mathf.RoundToInt(u * TexWidth);
+            int py = Mathf.RoundToInt(v * TexHeight);
+            SendTouchClick(px, py);
         }
 
         void OpenUrlKeyboard()
@@ -278,6 +275,9 @@ namespace CardboardXR.Demos.Browser
                 m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
                 {
                     m_WebView = new AndroidJavaObject("android.webkit.WebView", m_Activity);
+                    // Force software layer so WebView.draw(Canvas) captures full Chromium frames into Bitmap
+                    m_WebView.Call("setLayerType", 1, null);
+
                     var settings = m_WebView.Call<AndroidJavaObject>("getSettings");
                     settings.Call("setJavaScriptEnabled", true);
                     settings.Call("setDomStorageEnabled", true);
@@ -288,7 +288,7 @@ namespace CardboardXR.Demos.Browser
                     var client = new AndroidJavaObject("android.webkit.WebViewClient");
                     m_WebView.Call("setWebViewClient", client);
 
-                    // Attach WebView to an invisible container in the Activity so Chromium renders frames actively
+                    // Attach behind Unity view with alpha=0.01 so Chromium ticks and renders cleanly
                     m_Container = new AndroidJavaObject("android.widget.FrameLayout", m_Activity);
                     m_Container.Call("setAlpha", 0.01f);
                     var lp = new AndroidJavaObject("android.widget.FrameLayout$LayoutParams", TexWidth, TexHeight);
@@ -406,7 +406,7 @@ namespace CardboardXR.Demos.Browser
                     using (var byteBufferClass = new AndroidJavaClass("java.nio.ByteBuffer"))
                     {
                         int byteCount = TexWidth * TexHeight * 4;
-                        var buf = byteBufferClass.CallStatic<AndroidJavaObject>("allocateDirect", byteCount);
+                        var buf = byteBufferClass.CallStatic<AndroidJavaObject>("allocate", byteCount);
                         m_Bitmap.Call("copyPixelsToBuffer", buf);
                         var arr = buf.Call<byte[]>("array");
                         if (arr != null && arr.Length == byteCount)
