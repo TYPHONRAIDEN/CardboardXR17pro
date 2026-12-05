@@ -98,22 +98,29 @@ namespace CardboardXR.Stereo
             {
                 var rt = m_Toggle.GetComponent<RectTransform>();
                 Vector2 pos = rt != null ? rt.anchoredPosition + new Vector2(0f, -64f) : new Vector2(0f, -64f);
-                M3Button aspectBtn = null;
-                aspectBtn = M3.Button(
-                    "PassthroughAspectToggle",
-                    m_Toggle.transform.parent,
-                    FillLensView ? "View: 1:1" : "View: 16:9",
-                    M3Button.Variant.Tonal,
-                    pos,
-                    () =>
+                var btnGo = Instantiate(m_Toggle.gameObject, m_Toggle.transform.parent);
+                btnGo.name = "PassthroughAspectToggle";
+                var btnRt = btnGo.GetComponent<RectTransform>();
+                if (btnRt != null)
+                    btnRt.anchoredPosition = pos;
+
+                var label = btnGo.GetComponentInChildren<UnityEngine.UI.Text>();
+                if (label != null)
+                    label.text = FillLensView ? "View: 1:1" : "View: 16:9";
+
+                var btn = btnGo.GetComponent<UnityEngine.UI.Button>();
+                if (btn != null)
+                {
+                    btn.onClick = new UnityEngine.UI.Button.ButtonClickedEvent();
+                    btn.onClick.AddListener(() =>
                     {
                         FillLensView = !FillLensView;
-                        if (aspectBtn != null)
-                            aspectBtn.Label = FillLensView ? "View: 1:1" : "View: 16:9";
+                        if (label != null)
+                            label.text = FillLensView ? "View: 1:1" : "View: 16:9";
                     });
+                }
             }
-        }
-
+            
         void OnDestroy()
         {
             if (m_On)
