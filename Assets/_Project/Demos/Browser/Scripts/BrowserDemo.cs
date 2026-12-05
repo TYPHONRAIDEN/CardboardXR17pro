@@ -1,6 +1,7 @@
 using System;
 using CardboardXR.Demos;
 using CardboardXR.Interaction;
+using CardboardXR.Stereo;
 using UnityEngine;
 using UnityEngine.Android;
 using UnityEngine.EventSystems;
@@ -11,8 +12,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 1280;
-        const int TexHeight = 720;
+        const int TexWidth = 960;
+        const int TexHeight = 540;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
@@ -22,6 +23,7 @@ namespace CardboardXR.Demos.Browser
         Text m_TypedUrlText;
         string m_TypedBuffer = "https://";
         string m_CurrentUrl = "https://youtube.com";
+        float m_WindowScale = 0.75f;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_WebView;
@@ -89,7 +91,7 @@ namespace CardboardXR.Demos.Browser
             canvasGo.AddComponent<GazeCanvas>();
 
             var rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1320f, 860f);
+            rt.sizeDelta = new Vector2(1320f, 900f);
             canvasGo.transform.localScale = Vector3.one * 0.0012f;
 
             var bg = canvasGo.AddComponent<Image>();
@@ -98,7 +100,7 @@ namespace CardboardXR.Demos.Browser
             var screenGo = new GameObject("WebScreen");
             screenGo.transform.SetParent(canvasGo.transform, false);
             var screenRt = screenGo.AddComponent<RectTransform>();
-            screenRt.anchoredPosition = new Vector2(0f, -25f);
+            screenRt.anchoredPosition = new Vector2(0f, -45f);
             screenRt.sizeDelta = new Vector2(1280f, 720f);
 
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
@@ -112,31 +114,34 @@ namespace CardboardXR.Demos.Browser
             entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
             trigger.triggers.Add(entry);
 
-            CreateButton(canvasGo.transform, "<", -600f, 385f, 60f, 58f, () => GoBack());
-            CreateButton(canvasGo.transform, ">", -530f, 385f, 60f, 58f, () => GoForward());
-            CreateButton(canvasGo.transform, "Reload", -435f, 385f, 105f, 58f, () => LoadUrl(m_CurrentUrl));
-            CreateButton(canvasGo.transform, "YouTube", -310f, 385f, 120f, 58f, () => LoadUrl("https://youtube.com"));
-            CreateButton(canvasGo.transform, "Google", -180f, 385f, 110f, 58f, () => LoadUrl("https://google.com"));
-            CreateButton(canvasGo.transform, "Keyboard", -55f, 385f, 115f, 58f, () => ToggleVrKeyboard());
-            CreateButton(canvasGo.transform, "Mic", 50f, 385f, 75f, 58f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "Center", 295f, 385f, 105f, 58f, () => RecenterWindow());
-            CreateButton(canvasGo.transform, "Up", 410f, 385f, 100f, 58f, () => ScrollWeb(-450));
-            CreateButton(canvasGo.transform, "Down", 525f, 385f, 110f, 58f, () => ScrollWeb(450));
+            CreateButton(canvasGo.transform, "<", -615f, 392f, 48f, 84f, () => GoBack());
+            CreateButton(canvasGo.transform, ">", -560f, 392f, 48f, 84f, () => GoForward());
+            CreateButton(canvasGo.transform, "Reload", -482f, 392f, 92f, 84f, () => LoadUrl(m_CurrentUrl));
+            CreateButton(canvasGo.transform, "YouTube", -372f, 392f, 108f, 84f, () => LoadUrl("https://youtube.com"));
+            CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
+            CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
+            CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
+            CreateButton(canvasGo.transform, "1:1", 115f, 392f, 68f, 84f, () => TogglePassthroughAspect());
+            CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
+            CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
+            CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
+            CreateButton(canvasGo.transform, "Up", 435f, 392f, 88f, 84f, () => ScrollWeb(1));
+            CreateButton(canvasGo.transform, "Down", 542f, 392f, 98f, 84f, () => ScrollWeb(-1));
 
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(165f, 385f);
-            urlRt.sizeDelta = new Vector2(135f, 55f);
+            urlRt.anchoredPosition = new Vector2(18f, 392f);
+            urlRt.sizeDelta = new Vector2(115f, 80f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            m_UrlLabel.fontSize = 17;
+            m_UrlLabel.fontSize = 15;
             m_UrlLabel.alignment = TextAnchor.MiddleLeft;
             m_UrlLabel.color = new Color(0.8f, 0.85f, 0.95f, 1f);
             m_UrlLabel.text = "youtube.com";
 
             var urlTrigger = urlGo.AddComponent<EventTrigger>();
-            var urlClick = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            var urlClick = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
             urlClick.callback.AddListener(_ => ToggleVrKeyboard());
             urlTrigger.triggers.Add(urlClick);
 
@@ -144,17 +149,17 @@ namespace CardboardXR.Demos.Browser
 
             var grabGo = new GameObject("VisionGrabBar");
             grabGo.transform.SetParent(m_WindowRoot, false);
-            grabGo.transform.localPosition = new Vector3(0f, -0.56f, 0f);
+            grabGo.transform.localPosition = new Vector3(0f, -0.58f, 0f);
             var grabCanvas = grabGo.AddComponent<Canvas>();
             grabCanvas.renderMode = RenderMode.WorldSpace;
             var grabRt = grabGo.GetComponent<RectTransform>();
-            grabRt.sizeDelta = new Vector2(420f, 32f);
+            grabRt.sizeDelta = new Vector2(420f, 36f);
             grabGo.transform.localScale = Vector3.one * 0.0012f;
             var pillImg = grabGo.AddComponent<Image>();
             pillImg.color = new Color(0.92f, 0.94f, 0.98f, 1f);
 
             var grabCol = grabGo.AddComponent<BoxCollider>();
-            grabCol.size = new Vector3(420f, 32f, 30f);
+            grabCol.size = new Vector3(420f, 36f, 30f);
 
             var rb = rootGo.AddComponent<Rigidbody>();
             rb.useGravity = false;
@@ -167,6 +172,23 @@ namespace CardboardXR.Demos.Browser
             grab.smoothPositionAmount = 12f;
             grab.trackRotation = false;
             grab.throwOnDetach = false;
+
+            m_WindowRoot.localScale = Vector3.one * m_WindowScale;
+        }
+
+        void ResizeWindow(float delta)
+        {
+            if (m_WindowRoot == null)
+                return;
+            m_WindowScale = Mathf.Clamp(m_WindowScale + delta, 0.5f, 2.2f);
+            m_WindowRoot.localScale = Vector3.one * m_WindowScale;
+        }
+
+        void TogglePassthroughAspect()
+        {
+            PassthroughController.FillLensView = !PassthroughController.FillLensView;
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = PassthroughController.FillLensView ? "View: 1:1" : "View: 16:9";
         }
         void BuildVrKeyboard(Transform parent)
         {
@@ -363,7 +385,7 @@ namespace CardboardXR.Demos.Browser
             img.color = new Color(0.24f, 0.28f, 0.36f, 1f);
 
             var trigger = btnGo.AddComponent<EventTrigger>();
-            var clickEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            var clickEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
             clickEntry.callback.AddListener(_ => onClick?.Invoke());
             trigger.triggers.Add(clickEntry);
 
@@ -377,7 +399,7 @@ namespace CardboardXR.Demos.Browser
 
             var txt = txtGo.AddComponent<Text>();
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            txt.fontSize = 21;
+            txt.fontSize = 20;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = Color.white;
             txt.text = label;
@@ -437,12 +459,15 @@ namespace CardboardXR.Demos.Browser
                         m_CopyListener = new PixelCopyListenerProxy(this);
 
                         m_WebView = new AndroidJavaObject("android.webkit.WebView", m_Activity);
+                        m_WebView.Call("setLayerType", 1, null);
                         m_WebView.Call("setBackgroundColor", unchecked((int)0xFF10141C));
 
                         var settings = m_WebView.Call<AndroidJavaObject>("getSettings");
                         settings.Call("setJavaScriptEnabled", true);
                         settings.Call("setDomStorageEnabled", true);
                         settings.Call("setMediaPlaybackRequiresUserGesture", false);
+                        settings.Call("setUseWideViewPort", true);
+                        settings.Call("setLoadWithOverviewMode", true);
 
                         var client = new AndroidJavaObject("android.webkit.WebViewClient");
                         m_WebView.Call("setWebViewClient", client);
@@ -485,7 +510,6 @@ namespace CardboardXR.Demos.Browser
             }
 #endif
         }
-
         void LoadUrl(string url)
         {
             m_CurrentUrl = url;
@@ -527,14 +551,43 @@ namespace CardboardXR.Demos.Browser
 #endif
         }
 
-        void ScrollWeb(int dy)
+        void ScrollWeb(int direction)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (m_Activity != null && m_WebView != null)
+            {
                 m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
                 {
-                    m_WebView.Call("scrollBy", 0, dy);
+                    try
+                    {
+                        using (var sysClock = new AndroidJavaClass("android.os.SystemClock"))
+                        using (var motionEvent = new AndroidJavaClass("android.view.MotionEvent"))
+                        {
+                            long now = sysClock.CallStatic<long>("uptimeMillis");
+                            float cx = TexWidth * 0.5f;
+                            float startY = TexHeight * 0.55f;
+                            float endY = startY + (direction * 240f);
+
+                            var down = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now, 0, cx, startY, 0);
+                            m_WebView.Call<bool>("dispatchTouchEvent", down);
+                            down.Call("recycle");
+
+                            for (int i = 1; i <= 4; i++)
+                            {
+                                float y = Mathf.Lerp(startY, endY, i / 4f);
+                                var move = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + i * 15, 2, cx, y, 0);
+                                m_WebView.Call<bool>("dispatchTouchEvent", move);
+                                move.Call("recycle");
+                            }
+
+                            var up = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + 75, 1, cx, endY, 0);
+                            m_WebView.Call<bool>("dispatchTouchEvent", up);
+                            up.Call("recycle");
+                        }
+                    }
+                    catch { }
                 }));
+            }
 #endif
         }
 
@@ -560,7 +613,6 @@ namespace CardboardXR.Demos.Browser
             }
 #endif
         }
-
 #if UNITY_ANDROID && !UNITY_EDITOR
         void CaptureWebViewPixelCopy()
         {
@@ -585,6 +637,7 @@ namespace CardboardXR.Demos.Browser
                 }
             }));
         }
+
         internal void OnPixelCopyComplete(int copyResult)
         {
             try
@@ -664,7 +717,6 @@ namespace CardboardXR.Demos.Browser
                         string searchUrl = m_Owner.m_CurrentUrl.Contains("google.")
                             ? googleBase + encoded
                             : ytBase + encoded;
-
                         m_Owner.LoadUrl(searchUrl);
                     }
                 }
