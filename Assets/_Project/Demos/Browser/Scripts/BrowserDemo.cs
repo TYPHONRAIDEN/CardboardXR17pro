@@ -2,6 +2,7 @@ using System;
 using CardboardXR.Demos;
 using CardboardXR.Interaction;
 using UnityEngine;
+using UnityEngine.Android;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -27,9 +28,11 @@ namespace CardboardXR.Demos.Browser
         AndroidJavaObject m_Container;
         AndroidJavaObject m_Activity;
         AndroidJavaObject m_Bitmap;
-        AndroidJavaObject m_Canvas;
+        AndroidJavaObject m_Handler;
+        AndroidJavaObject m_CopyListener;
         byte[] m_PixelBuffer;
         bool m_FrameReady;
+        bool m_CopyInFlight;
         float m_NextCaptureTime;
 #endif
 
@@ -106,33 +109,35 @@ namespace CardboardXR.Demos.Browser
             m_ScreenImage = screenGo.AddComponent<RawImage>();
             m_ScreenImage.texture = m_WebTexture;
             m_ScreenImage.color = Color.white;
+            m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
 
             var trigger = screenGo.AddComponent<EventTrigger>();
             var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
             entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
             trigger.triggers.Add(entry);
 
-            CreateButton(canvasGo.transform, "<", -595f, 385f, 65f, 58f, () => GoBack());
-            CreateButton(canvasGo.transform, ">", -520f, 385f, 65f, 58f, () => GoForward());
-            CreateButton(canvasGo.transform, "Reload", -420f, 385f, 110f, 58f, () => LoadUrl(m_CurrentUrl));
-            CreateButton(canvasGo.transform, "YouTube", -290f, 385f, 125f, 58f, () => LoadUrl("https://youtube.com"));
-            CreateButton(canvasGo.transform, "Google", -155f, 385f, 115f, 58f, () => LoadUrl("https://google.com"));
-            CreateButton(canvasGo.transform, "Keyboard", -25f, 385f, 125f, 58f, () => ToggleVrKeyboard());
-            CreateButton(canvasGo.transform, "Center", 285f, 385f, 110f, 58f, () => RecenterWindow());
-            CreateButton(canvasGo.transform, "Up", 405f, 385f, 105f, 58f, () => ScrollWeb(-450));
-            CreateButton(canvasGo.transform, "Down", 525f, 385f, 115f, 58f, () => ScrollWeb(450));
+            CreateButton(canvasGo.transform, "<", -600f, 385f, 60f, 58f, () => GoBack());
+            CreateButton(canvasGo.transform, ">", -530f, 385f, 60f, 58f, () => GoForward());
+            CreateButton(canvasGo.transform, "Reload", -435f, 385f, 105f, 58f, () => LoadUrl(m_CurrentUrl));
+            CreateButton(canvasGo.transform, "YouTube", -310f, 385f, 120f, 58f, () => LoadUrl("https://youtube.com"));
+            CreateButton(canvasGo.transform, "Google", -180f, 385f, 110f, 58f, () => LoadUrl("https://google.com"));
+            CreateButton(canvasGo.transform, "Keyboard", -55f, 385f, 115f, 58f, () => ToggleVrKeyboard());
+            CreateButton(canvasGo.transform, "Mic", 50f, 385f, 75f, 58f, () => StartVoiceSearch());
+            CreateButton(canvasGo.transform, "Center", 295f, 385f, 105f, 58f, () => RecenterWindow());
+            CreateButton(canvasGo.transform, "Up", 410f, 385f, 100f, 58f, () => ScrollWeb(-450));
+            CreateButton(canvasGo.transform, "Down", 525f, 385f, 110f, 58f, () => ScrollWeb(450));
 
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(130f, 385f);
-            urlRt.sizeDelta = new Vector2(170f, 55f);
+            urlRt.anchoredPosition = new Vector2(165f, 385f);
+            urlRt.sizeDelta = new Vector2(135f, 55f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            m_UrlLabel.fontSize = 18;
+            m_UrlLabel.fontSize = 17;
             m_UrlLabel.alignment = TextAnchor.MiddleLeft;
             m_UrlLabel.color = new Color(0.8f, 0.85f, 0.95f, 1f);
-            m_UrlLabel.text = "https://youtube.com";
+            m_UrlLabel.text = "youtube.com";
 
             var urlTrigger = urlGo.AddComponent<EventTrigger>();
             var urlClick = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
@@ -280,6 +285,57 @@ namespace CardboardXR.Demos.Browser
                 m_KeyboardPanel.SetActive(false);
         }
 
+        void StartVoiceSearch()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            _ = Microphone.devices;
+
+            if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
+            {
+                Permission.RequestUserPermission(Permission.Microphone);
+                if (m_UrlLabel != null)
+                    m_UrlLabel.text = "Allow Mic & tap";
+                return;
+            }
+
+            if (m_Activity == null)
+                return;
+
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = "Listening...";
+
+            m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+            {
+                try
+                {
+                    using (var srClass = new AndroidJavaClass("android.speech.SpeechRecognizer"))
+                    {
+                        bool available = srClass.CallStatic<bool>("isRecognitionAvailable", m_Activity);
+                        if (!available)
+                        {
+                            if (m_UrlLabel != null)
+                                m_UrlLabel.text = "No voice svc";
+                            return;
+                        }
+
+                        var recognizer = srClass.CallStatic<AndroidJavaObject>("createSpeechRecognizer", m_Activity);
+                        var intent = new AndroidJavaObject("android.content.Intent", "android.speech.action.RECOGNIZE_SPEECH");
+                        intent.Call<AndroidJavaObject>("putExtra", "android.speech.extra.LANGUAGE_MODEL", "free_form");
+                        intent.Call<AndroidJavaObject>("putExtra", "android.speech.extra.MAX_RESULTS", 1);
+
+                        recognizer.Call("setRecognitionListener", new VoiceListenerProxy(this, recognizer));
+                        recognizer.Call("startListening", intent);
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (m_UrlLabel != null)
+                        m_UrlLabel.text = "Mic: " + e.GetType().Name;
+                }
+            }));
+#endif
+        }
+
         void RecenterWindow()
         {
             if (m_WindowRoot == null)
@@ -299,7 +355,6 @@ namespace CardboardXR.Demos.Browser
                 m_WindowRoot.position = new Vector3(0f, 1.35f, 1.25f);
             }
         }
-
         void CreateButton(Transform parent, string label, float xPos, float yPos, float width, float height, Action onClick)
         {
             var btnGo = new GameObject(label + "Btn");
@@ -331,6 +386,7 @@ namespace CardboardXR.Demos.Browser
             txt.color = Color.white;
             txt.text = label;
         }
+
         void OnScreenPointerClick(PointerEventData data)
         {
             if (m_ScreenImage == null)
@@ -357,10 +413,10 @@ namespace CardboardXR.Demos.Browser
                 m_WebTexture.Apply(false);
             }
 
-            if (m_WebView != null && Time.unscaledTime >= m_NextCaptureTime)
+            if (m_WebView != null && !m_CopyInFlight && Time.unscaledTime >= m_NextCaptureTime)
             {
                 m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
-                CaptureWebViewFrame();
+                CaptureWebViewPixelCopy();
             }
 #endif
         }
@@ -379,13 +435,12 @@ namespace CardboardXR.Demos.Browser
                 {
                     try
                     {
-                        using (var wvClass = new AndroidJavaClass("android.webkit.WebView"))
-                        {
-                            wvClass.CallStatic("enableSlowWholeDocumentDraw");
-                        }
+                        var looperClass = new AndroidJavaClass("android.os.Looper");
+                        var mainLooper = looperClass.CallStatic<AndroidJavaObject>("getMainLooper");
+                        m_Handler = new AndroidJavaObject("android.os.Handler", mainLooper);
+                        m_CopyListener = new PixelCopyListenerProxy(this);
 
                         m_WebView = new AndroidJavaObject("android.webkit.WebView", m_Activity);
-                        m_WebView.Call("setLayerType", 1, null);
                         m_WebView.Call("setBackgroundColor", unchecked((int)0xFF10141C));
 
                         var settings = m_WebView.Call<AndroidJavaObject>("getSettings");
@@ -393,7 +448,7 @@ namespace CardboardXR.Demos.Browser
                         settings.Call("setDomStorageEnabled", true);
                         settings.Call("setMediaPlaybackRequiresUserGesture", false);
                         settings.Call("setUserAgentString",
-                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
+                            "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
 
                         var client = new AndroidJavaObject("android.webkit.WebViewClient");
                         m_WebView.Call("setWebViewClient", client);
@@ -406,32 +461,24 @@ namespace CardboardXR.Demos.Browser
                         var rootLp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
                         m_Activity.Call("addContentView", m_Container, rootLp);
 
-                        int specW = (TexWidth & 0x3FFFFFFF) | (1 << 30);
-                        int specH = (TexHeight & 0x3FFFFFFF) | (1 << 30);
-                        m_WebView.Call("measure", specW, specH);
-                        m_WebView.Call("layout", 0, 0, TexWidth, TexHeight);
-
                         var bmpClass = new AndroidJavaClass("android.graphics.Bitmap");
                         var cfgClass = new AndroidJavaClass("android.graphics.Bitmap$Config");
                         var argb8888 = cfgClass.GetStatic<AndroidJavaObject>("ARGB_8888");
                         m_Bitmap = bmpClass.CallStatic<AndroidJavaObject>("createBitmap", TexWidth, TexHeight, argb8888);
-                        m_Canvas = new AndroidJavaObject("android.graphics.Canvas", m_Bitmap);
 
                         m_WebView.Call("loadUrl", url);
-                        if (m_UrlLabel != null)
-                            m_UrlLabel.text = "youtube.com";
                     }
                     catch (Exception inner)
                     {
                         if (m_UrlLabel != null)
-                            m_UrlLabel.text = "WV Err: " + inner.GetType().Name;
+                            m_UrlLabel.text = "WV: " + inner.GetType().Name;
                     }
                 }));
             }
             catch (Exception e)
             {
                 if (m_UrlLabel != null)
-                    m_UrlLabel.text = "Init Err: " + e.GetType().Name;
+                    m_UrlLabel.text = "Init: " + e.GetType().Name;
             }
 #endif
         }
@@ -512,20 +559,45 @@ namespace CardboardXR.Demos.Browser
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-        void CaptureWebViewFrame()
+        void CaptureWebViewPixelCopy()
         {
-            if (m_Activity == null || m_WebView == null || m_Bitmap == null || m_Canvas == null)
+            if (m_Activity == null || m_WebView == null || m_Bitmap == null || m_Handler == null)
                 return;
 
+            m_CopyInFlight = true;
             m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
             {
                 try
                 {
-                    m_Canvas.Call("save");
-                    m_Canvas.Call("scale", 1f, -1f, TexWidth * 0.5f, TexHeight * 0.5f);
-                    m_WebView.Call("draw", m_Canvas);
-                    m_Canvas.Call("restore");
+                    var window = m_Activity.Call<AndroidJavaObject>("getWindow");
+                    var loc = new int[2];
+                    m_WebView.Call("getLocationInWindow", loc);
+                    int w = m_WebView.Call<int>("getWidth");
+                    int h = m_WebView.Call<int>("getHeight");
+                    if (w <= 0 || h <= 0)
+                    {
+                        m_CopyInFlight = false;
+                        return;
+                    }
 
+                    var srcRect = new AndroidJavaObject("android.graphics.Rect", loc[0], loc[1], loc[0] + w, loc[1] + h);
+                    using (var pixelCopy = new AndroidJavaClass("android.view.PixelCopy"))
+                    {
+                        pixelCopy.CallStatic("request", window, srcRect, m_Bitmap, m_CopyListener, m_Handler);
+                    }
+                }
+                catch
+                {
+                    m_CopyInFlight = false;
+                }
+            }));
+        }
+        internal void OnPixelCopyComplete(int copyResult)
+        {
+            try
+            {
+                if (copyResult == 0 && m_Bitmap != null)
+                {
                     using (var byteBufferClass = new AndroidJavaClass("java.nio.ByteBuffer"))
                     {
                         int byteCount = TexWidth * TexHeight * 4;
@@ -539,8 +611,70 @@ namespace CardboardXR.Demos.Browser
                         }
                     }
                 }
+            }
+            catch { }
+            finally
+            {
+                m_CopyInFlight = false;
+            }
+        }
+
+        class PixelCopyListenerProxy : AndroidJavaProxy
+        {
+            readonly BrowserDemo m_Owner;
+            public PixelCopyListenerProxy(BrowserDemo owner)
+                : base("android.view.PixelCopy$OnPixelCopyFinishedListener")
+            {
+                m_Owner = owner;
+            }
+            public void onPixelCopyFinished(int copyResult) => m_Owner?.OnPixelCopyComplete(copyResult);
+        }
+
+        class VoiceListenerProxy : AndroidJavaProxy
+        {
+            readonly BrowserDemo m_Owner;
+            readonly AndroidJavaObject m_Recognizer;
+
+            public VoiceListenerProxy(BrowserDemo owner, AndroidJavaObject recognizer)
+                : base("android.speech.RecognitionListener")
+            {
+                m_Owner = owner;
+                m_Recognizer = recognizer;
+            }
+
+            public void onReadyForSpeech(AndroidJavaObject p) { }
+            public void onBeginningOfSpeech() { }
+            public void onRmsChanged(float v) { }
+            public void onBufferReceived(byte[] b) { }
+            public void onEndOfSpeech() { }
+            public void onPartialResults(AndroidJavaObject b) { }
+            public void onEvent(int t, AndroidJavaObject p) { }
+
+            public void onError(int error)
+            {
+                if (m_Owner != null && m_Owner.m_UrlLabel != null)
+                    m_Owner.m_UrlLabel.text = "Voice err: " + error;
+                try { m_Recognizer?.Call("destroy"); } catch { }
+            }
+
+            public void onResults(AndroidJavaObject results)
+            {
+                try
+                {
+                    var list = results.Call<AndroidJavaObject>("getStringArrayList", "results_recognition");
+                    if (list != null && list.Call<int>("size") > 0)
+                    {
+                        string query = list.Call<string>("get", 0);
+                        string encoded = Uri.EscapeDataString(query);
+                        string searchUrl = m_Owner.m_CurrentUrl.Contains("google.")
+                            ? "https://google.com" + encoded
+                            : "https://youtube.com" + encoded;
+                        m_Owner.LoadUrl(searchUrl);
+                    }
+                }
                 catch { }
-            }));
+                try { m_Recognizer?.Call("destroy"); } catch { }
+            }
         }
 #endif
     }
