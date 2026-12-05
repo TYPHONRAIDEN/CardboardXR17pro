@@ -519,6 +519,23 @@ namespace CardboardXR.Demos.Browser
             }
 #endif
         }
+        
+        void LoadUrl(string url)
+        {
+            m_CurrentUrl = url;
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = url.Replace("https://", "").Replace("www.", "");
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (m_Activity != null && m_WebView != null)
+            {
+                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+                {
+                    m_WebView.Call("loadUrl", url);
+                }));
+            }
+#endif
+        }
 
         void GoBack()
         {
