@@ -31,8 +31,15 @@ namespace CardboardXR.Demos.Browser
 
         public override void OnDemoEnter(CoreServices core)
         {
-            BuildVisionProWindow();
-            InitWebView(m_CurrentUrl);
+            try
+            {
+                BuildVisionProWindow();
+                InitWebView(m_CurrentUrl);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[BrowserDemo] OnDemoEnter failed: " + e);
+            }
         }
 
         void OnDestroy()
@@ -65,9 +72,7 @@ namespace CardboardXR.Demos.Browser
             frame.transform.SetParent(m_WindowRoot, false);
             frame.transform.localPosition = new Vector3(0f, 0f, 0.015f);
             frame.transform.localScale = new Vector3(1.34f, 0.78f, 0.012f);
-            var frameMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            frameMat.color = new Color(0.08f, 0.09f, 0.12f, 0.95f);
-            frame.GetComponent<Renderer>().material = frameMat;
+            frame.GetComponent<Renderer>().material.color = new Color(0.08f, 0.09f, 0.12f, 1f);
 
             var screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             screen.name = "WebScreen";
@@ -76,10 +81,9 @@ namespace CardboardXR.Demos.Browser
             screen.transform.localScale = new Vector3(1.28f, 0.72f, 1f);
 
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
-            var screenMat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            screenMat.mainTexture = m_WebTexture;
             m_ScreenRenderer = screen.GetComponent<Renderer>();
-            m_ScreenRenderer.material = screenMat;
+            m_ScreenRenderer.material.mainTexture = m_WebTexture;
+            m_ScreenRenderer.material.color = Color.white;
 
             var screenInteractable = screen.AddComponent<XRSimpleInteractable>();
             screenInteractable.selectEntered.AddListener(OnScreenClicked);
@@ -89,9 +93,7 @@ namespace CardboardXR.Demos.Browser
             grabBar.transform.SetParent(m_WindowRoot, false);
             grabBar.transform.localPosition = new Vector3(0f, -0.44f, 0f);
             grabBar.transform.localScale = new Vector3(0.42f, 0.032f, 0.032f);
-            var pillMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            pillMat.color = new Color(0.92f, 0.94f, 0.98f, 1f);
-            grabBar.GetComponent<Renderer>().material = pillMat;
+            grabBar.GetComponent<Renderer>().material.color = new Color(0.92f, 0.94f, 0.98f, 1f);
 
             var rb = rootGo.AddComponent<Rigidbody>();
             rb.useGravity = false;
