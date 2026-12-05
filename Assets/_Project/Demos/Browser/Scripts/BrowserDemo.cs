@@ -25,7 +25,7 @@ namespace CardboardXR.Demos.Browser
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_WebView;
-        AndroidJavaObject m_Container;
+        AndroidJavaObject m_Dialog;
         AndroidJavaObject m_Activity;
         AndroidJavaObject m_Bitmap;
         AndroidJavaObject m_Handler;
@@ -55,19 +55,15 @@ namespace CardboardXR.Demos.Browser
             if (m_Activity != null && m_WebView != null)
             {
                 var wv = m_WebView;
-                var ct = m_Container;
+                var dlg = m_Dialog;
                 m_WebView = null;
-                m_Container = null;
+                m_Dialog = null;
                 m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
                 {
                     try
                     {
-                        if (ct != null)
-                        {
-                            var parent = ct.Call<AndroidJavaObject>("getParent");
-                            if (parent != null)
-                                parent.Call("removeView", ct);
-                        }
+                        if (dlg != null)
+                            dlg.Call("dismiss");
                         wv.Call("destroy");
                     }
                     catch { }
@@ -447,19 +443,26 @@ namespace CardboardXR.Demos.Browser
                         settings.Call("setJavaScriptEnabled", true);
                         settings.Call("setDomStorageEnabled", true);
                         settings.Call("setMediaPlaybackRequiresUserGesture", false);
-                        settings.Call("setUserAgentString",
-                            "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
 
                         var client = new AndroidJavaObject("android.webkit.WebViewClient");
                         m_WebView.Call("setWebViewClient", client);
 
-                        m_Container = new AndroidJavaObject("android.widget.FrameLayout", m_Activity);
-                        m_Container.Call("setAlpha", 0.01f);
-                        var lp = new AndroidJavaObject("android.widget.FrameLayout$LayoutParams", TexWidth, TexHeight);
-                        m_Container.Call("addView", m_WebView, lp);
+                        m_Dialog = new AndroidJavaObject("android.app.Dialog", m_Activity);
+                        m_Dialog.Call<bool>("requestWindowFeature", 1);
+                        var dlgWin = m_Dialog.Call<AndroidJavaObject>("getWindow");
+                        dlgWin.Call("addFlags", 8 | 16 | 32);
+                        dlgWin.Call("setDimAmount", 0f);
+                        var attrs = dlgWin.Call<AndroidJavaObject>("getAttributes");
+                        attrs.Set("x", 0);
+                        attrs.Set("y", 0);
+                        attrs.Set("width", TexWidth);
+                        attrs.Set("height", TexHeight);
+                        attrs.Set("alpha", 0.01f);
+                        dlgWin.Call("setAttributes", attrs);
 
-                        var rootLp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
-                        m_Activity.Call("addContentView", m_Container, rootLp);
+                        var lp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
+                        m_Dialog.Call("setContentView", m_WebView, lp);
+                        m_Dialog.Call("show");
 
                         var bmpClass = new AndroidJavaClass("android.graphics.Bitmap");
                         var cfgClass = new AndroidJavaClass("android.graphics.Bitmap$Config");
@@ -561,7 +564,7 @@ namespace CardboardXR.Demos.Browser
 #if UNITY_ANDROID && !UNITY_EDITOR
         void CaptureWebViewPixelCopy()
         {
-            if (m_Activity == null || m_WebView == null || m_Bitmap == null || m_Handler == null)
+            if (m_Activity == null || m_Dialog == null || m_WebView == null || m_Bitmap == null || m_Handler == null)
                 return;
 
             m_CopyInFlight = true;
@@ -569,21 +572,11 @@ namespace CardboardXR.Demos.Browser
             {
                 try
                 {
-                    var window = m_Activity.Call<AndroidJavaObject>("getWindow");
-                    var loc = new int[2];
-                    m_WebView.Call("getLocationInWindow", loc);
-                    int w = m_WebView.Call<int>("getWidth");
-                    int h = m_WebView.Call<int>("getHeight");
-                    if (w <= 0 || h <= 0)
-                    {
-                        m_CopyInFlight = false;
-                        return;
-                    }
-
-                    var srcRect = new AndroidJavaObject("android.graphics.Rect", loc[0], loc[1], loc[0] + w, loc[1] + h);
+                    var dlgWin = m_Dialog.Call<AndroidJavaObject>("getWindow");
+                    var srcRect = new AndroidJavaObject("android.graphics.Rect", 0, 0, TexWidth, TexHeight);
                     using (var pixelCopy = new AndroidJavaClass("android.view.PixelCopy"))
                     {
-                        pixelCopy.CallStatic("request", window, srcRect, m_Bitmap, m_CopyListener, m_Handler);
+                        pixelCopy.CallStatic("request", dlgWin, srcRect, m_Bitmap, m_CopyListener, m_Handler);
                     }
                 }
                 catch
