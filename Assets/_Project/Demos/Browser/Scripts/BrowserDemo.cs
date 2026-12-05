@@ -1,9 +1,10 @@
 using System;
 using CardboardXR.Demos;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace CardboardXR.Demos.Browser
 {
@@ -13,7 +14,7 @@ namespace CardboardXR.Demos.Browser
         const int TexHeight = 720;
 
         Transform m_WindowRoot;
-        Renderer m_ScreenRenderer;
+        RawImage m_ScreenImage;
         Texture2D m_WebTexture;
         Text m_UrlLabel;
         TouchScreenKeyboard m_Keyboard;
@@ -21,6 +22,7 @@ namespace CardboardXR.Demos.Browser
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_WebView;
+        AndroidJavaObject m_Container;
         AndroidJavaObject m_Activity;
         AndroidJavaObject m_Bitmap;
         AndroidJavaObject m_Canvas;
@@ -48,10 +50,22 @@ namespace CardboardXR.Demos.Browser
             if (m_Activity != null && m_WebView != null)
             {
                 var wv = m_WebView;
+                var ct = m_Container;
                 m_WebView = null;
+                m_Container = null;
                 m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
                 {
-                    try { wv.Call("destroy"); } catch { }
+                    try
+                    {
+                        if (ct != null)
+                        {
+                            var parent = ct.Call<AndroidJavaObject>("getParent");
+                            if (parent != null)
+                                parent.Call("removeView", ct);
+                        }
+                        wv.Call("destroy");
+                    }
+                    catch { }
                 }));
             }
 #endif
@@ -64,100 +78,124 @@ namespace CardboardXR.Demos.Browser
 
             var rootGo = new GameObject("VisionBrowserWindow");
             rootGo.transform.SetParent(transform, false);
-            rootGo.transform.position = new Vector3(0f, 1.35f, 1.25f);
             m_WindowRoot = rootGo.transform;
+            RecenterWindow();
 
-            var frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            frame.name = "GlassFrame";
-            frame.transform.SetParent(m_WindowRoot, false);
-            frame.transform.localPosition = new Vector3(0f, 0f, 0.015f);
-            frame.transform.localScale = new Vector3(1.34f, 0.78f, 0.012f);
-            frame.GetComponent<Renderer>().material.color = new Color(0.08f, 0.09f, 0.12f, 1f);
+            // Main WorldSpace UI Canvas (uses UI/Default shader - never pink in URP, works with CardboardXR raycaster!)
+            var canvasGo = new GameObject("BrowserCanvas");
+            canvasGo.transform.SetParent(m_WindowRoot, false);
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = Camera.main;
+            canvasGo.AddComponent<GraphicRaycaster>();
+            canvasGo.AddComponent<TrackedDeviceGraphicRaycaster>();
 
-            var screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            screen.name = "WebScreen";
-            screen.transform.SetParent(m_WindowRoot, false);
-            screen.transform.localPosition = Vector3.zero;
-            screen.transform.localScale = new Vector3(1.28f, 0.72f, 1f);
+            var rt = canvasGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(1320f, 860f);
+            canvasGo.transform.localScale = Vector3.one * 0.0012f;
+
+            // Dark Vision Pro Glass Frame
+            var bg = canvasGo.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.09f, 0.12f, 0.96f);
+
+            // Interactive 16:9 Web Screen (RawImage + Button for CardboardXR gaze/pinch clicks)
+            var screenGo = new GameObject("WebScreen");
+            screenGo.transform.SetParent(canvasGo.transform, false);
+            var screenRt = screenGo.AddComponent<RectTransform>();
+            screenRt.anchoredPosition = new Vector2(0f, -25f);
+            screenRt.sizeDelta = new Vector2(1280f, 720f);
 
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
-            m_ScreenRenderer = screen.GetComponent<Renderer>();
-            m_ScreenRenderer.material.mainTexture = m_WebTexture;
-            m_ScreenRenderer.material.color = Color.white;
+            m_ScreenImage = screenGo.AddComponent<RawImage>();
+            m_ScreenImage.texture = m_WebTexture;
+            m_ScreenImage.color = Color.white;
 
-            var screenInteractable = screen.AddComponent<XRSimpleInteractable>();
-            screenInteractable.selectEntered.AddListener(OnScreenClicked);
+            var trigger = screenGo.AddComponent<EventTrigger>();
+            var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
+            trigger.triggers.Add(entry);
 
-            var grabBar = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            grabBar.name = "VisionGrabBar";
-            grabBar.transform.SetParent(m_WindowRoot, false);
-            grabBar.transform.localPosition = new Vector3(0f, -0.44f, 0f);
-            grabBar.transform.localScale = new Vector3(0.42f, 0.032f, 0.032f);
-            grabBar.GetComponent<Renderer>().material.color = new Color(0.92f, 0.94f, 0.98f, 1f);
+            // Top Vision Pro Toolbar
+            CreateButton(canvasGo.transform, "<", -595f, 385f, 65f, () => GoBack());
+            CreateButton(canvasGo.transform, ">", -520f, 385f, 65f, () => GoForward());
+            CreateButton(canvasGo.transform, "Reload", -420f, 385f, 110f, () => LoadUrl(m_CurrentUrl));
+            CreateButton(canvasGo.transform, "YouTube", -290f, 385f, 125f, () => LoadUrl("https://youtube.com"));
+            CreateButton(canvasGo.transform, "Google", -155f, 385f, 115f, () => LoadUrl("https://google.com"));
+            CreateButton(canvasGo.transform, "URL", -35f, 385f, 95f, () => OpenUrlKeyboard());
+            CreateButton(canvasGo.transform, "Center", 275f, 385f, 110f, () => RecenterWindow());
+            CreateButton(canvasGo.transform, "Up", 400f, 385f, 110f, () => ScrollWeb(-450));
+            CreateButton(canvasGo.transform, "Down", 525f, 385f, 115f, () => ScrollWeb(450));
+
+            // URL Label
+            var urlGo = new GameObject("UrlText");
+            urlGo.transform.SetParent(canvasGo.transform, false);
+            var urlRt = urlGo.AddComponent<RectTransform>();
+            urlRt.anchoredPosition = new Vector2(115f, 385f);
+            urlRt.sizeDelta = new Vector2(180f, 55f);
+            m_UrlLabel = urlGo.AddComponent<Text>();
+            m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            m_UrlLabel.fontSize = 18;
+            m_UrlLabel.alignment = TextAnchor.MiddleLeft;
+            m_UrlLabel.color = new Color(0.8f, 0.85f, 0.95f, 1f);
+            m_UrlLabel.text = "youtube.com";
+
+            // Bottom Grab Bar Pill (pinch & drag to move window in 3D space)
+            var grabGo = new GameObject("VisionGrabBar");
+            grabGo.transform.SetParent(m_WindowRoot, false);
+            grabGo.transform.localPosition = new Vector3(0f, -0.56f, 0f);
+            var grabCanvas = grabGo.AddComponent<Canvas>();
+            grabCanvas.renderMode = RenderMode.WorldSpace;
+            var grabRt = grabGo.GetComponent<RectTransform>();
+            grabRt.sizeDelta = new Vector2(420f, 32f);
+            grabGo.transform.localScale = Vector3.one * 0.0012f;
+            var pillImg = grabGo.AddComponent<Image>();
+            pillImg.color = new Color(0.92f, 0.94f, 0.98f, 1f);
+
+            var grabCol = grabGo.AddComponent<BoxCollider>();
+            grabCol.size = new Vector3(420f, 32f, 30f);
 
             var rb = rootGo.AddComponent<Rigidbody>();
             rb.useGravity = false;
             rb.isKinematic = true;
             var grab = rootGo.AddComponent<XRGrabInteractable>();
-            grab.colliders.Add(grabBar.GetComponent<Collider>());
+            grab.colliders.Add(grabCol);
             grab.movementType = XRBaseInteractable.MovementType.Instantaneous;
             grab.throwOnDetach = false;
-
-            BuildToolbar();
         }
-
-        void BuildToolbar()
+        void RecenterWindow()
         {
-            var barGo = new GameObject("TopToolbar");
-            barGo.transform.SetParent(m_WindowRoot, false);
-            barGo.transform.localPosition = new Vector3(0f, 0.45f, 0f);
+            if (m_WindowRoot == null)
+                return;
 
-            var canvas = barGo.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            var rt = barGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1280f, 90f);
-            barGo.transform.localScale = Vector3.one * 0.001f;
-
-            var bg = barGo.AddComponent<Image>();
-            bg.color = new Color(0.11f, 0.12f, 0.16f, 0.92f);
-
-            CreateButton(barGo.transform, "<", -560f, 70f, () => GoBack());
-            CreateButton(barGo.transform, ">", -480f, 70f, () => GoForward());
-            CreateButton(barGo.transform, "Reload", -375f, 110f, () => LoadUrl(m_CurrentUrl));
-            CreateButton(barGo.transform, "YouTube", -240f, 130f, () => LoadUrl("https://youtube.com"));
-            CreateButton(barGo.transform, "Google", -95f, 120f, () => LoadUrl("https://google.com"));
-            CreateButton(barGo.transform, "Type URL", 55f, 150f, () => OpenUrlKeyboard());
-            CreateButton(barGo.transform, "Scroll Up", 450f, 135f, () => ScrollWeb(-400));
-            CreateButton(barGo.transform, "Scroll Dn", 590f, 135f, () => ScrollWeb(400));
-
-            var urlGo = new GameObject("UrlText");
-            urlGo.transform.SetParent(barGo.transform, false);
-            var urlRt = urlGo.GetComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(255f, 0f);
-            urlRt.sizeDelta = new Vector2(220f, 60f);
-            m_UrlLabel = urlGo.AddComponent<Text>();
-            m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            m_UrlLabel.fontSize = 20;
-            m_UrlLabel.alignment = TextAnchor.MiddleLeft;
-            m_UrlLabel.color = Color.white;
-            m_UrlLabel.text = "youtube.com";
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                Vector3 flatForward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+                if (flatForward.sqrMagnitude < 0.01f)
+                    flatForward = Vector3.forward;
+                m_WindowRoot.position = cam.transform.position + flatForward * 1.25f;
+                m_WindowRoot.rotation = Quaternion.LookRotation(flatForward, Vector3.up);
+            }
+            else
+            {
+                m_WindowRoot.position = new Vector3(0f, 1.35f, 1.25f);
+            }
         }
-        void CreateButton(Transform parent, string label, float xPos, float width, Action onClick)
+
+        void CreateButton(Transform parent, string label, float xPos, float yPos, float width, Action onClick)
         {
             var btnGo = new GameObject(label + "Btn");
             btnGo.transform.SetParent(parent, false);
             var rt = btnGo.AddComponent<RectTransform>();
-            rt.anchoredPosition = new Vector2(xPos, 0f);
-            rt.sizeDelta = new Vector2(width, 62f);
+            rt.anchoredPosition = new Vector2(xPos, yPos);
+            rt.sizeDelta = new Vector2(width, 58f);
 
             var img = btnGo.AddComponent<Image>();
-            img.color = new Color(0.24f, 0.27f, 0.34f, 1f);
+            img.color = new Color(0.24f, 0.28f, 0.36f, 1f);
 
-            var col = btnGo.AddComponent<BoxCollider>();
-            col.size = new Vector3(width, 62f, 10f);
-
-            var interactable = btnGo.AddComponent<XRSimpleInteractable>();
-            interactable.selectEntered.AddListener(_ => onClick?.Invoke());
+            var btn = btnGo.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.onClick.AddListener(() => onClick?.Invoke());
 
             var txtGo = new GameObject("Label");
             txtGo.transform.SetParent(btnGo.transform, false);
@@ -169,30 +207,27 @@ namespace CardboardXR.Demos.Browser
 
             var txt = txtGo.AddComponent<Text>();
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            txt.fontSize = 22;
+            txt.fontSize = 21;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = Color.white;
             txt.text = label;
         }
 
-        void OnScreenClicked(SelectEnterEventArgs args)
+        void OnScreenPointerClick(PointerEventData data)
         {
-            if (m_ScreenRenderer == null)
+            if (m_ScreenImage == null)
                 return;
 
-            Vector3 worldHit = args.interactorObject.GetAttachTransform(args.interactableObject).position;
-            if (args.interactorObject is UnityEngine.XR.Interaction.Toolkit.Interactors.XRRayInteractor ray &&
-                ray.TryGetCurrent3DRaycastHit(out RaycastHit hit))
+            var rt = m_ScreenImage.rectTransform;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, data.position, data.pressEventCamera, out Vector2 localPt))
             {
-                worldHit = hit.point;
+                Rect r = rt.rect;
+                float u = Mathf.Clamp01((localPt.x - r.x) / r.width);
+                float v = Mathf.Clamp01(1f - ((localPt.y - r.y) / r.height));
+                int px = Mathf.RoundToInt(u * TexWidth);
+                int py = Mathf.RoundToInt(v * TexHeight);
+                SendTouchClick(px, py);
             }
-
-            Vector3 local = m_ScreenRenderer.transform.InverseTransformPoint(worldHit);
-            float u = Mathf.Clamp01(local.x + 0.5f);
-            float v = Mathf.Clamp01(0.5f - local.y);
-            int px = Mathf.RoundToInt(u * TexWidth);
-            int py = Mathf.RoundToInt(v * TexHeight);
-            SendTouchClick(px, py);
         }
 
         void OpenUrlKeyboard()
@@ -224,7 +259,7 @@ namespace CardboardXR.Demos.Browser
 
             if (m_WebView != null && Time.unscaledTime >= m_NextCaptureTime)
             {
-                m_NextCaptureTime = Time.unscaledTime + (1f / 24f);
+                m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
                 CaptureWebViewFrame();
             }
 #endif
@@ -253,10 +288,14 @@ namespace CardboardXR.Demos.Browser
                     var client = new AndroidJavaObject("android.webkit.WebViewClient");
                     m_WebView.Call("setWebViewClient", client);
 
-                    int measureSpec = (TexWidth & 0x3FFFFFFF) | (1 << 30);
-                    int measureSpecH = (TexHeight & 0x3FFFFFFF) | (1 << 30);
-                    m_WebView.Call("measure", measureSpec, measureSpecH);
-                    m_WebView.Call("layout", 0, 0, TexWidth, TexHeight);
+                    // Attach WebView to an invisible container in the Activity so Chromium renders frames actively
+                    m_Container = new AndroidJavaObject("android.widget.FrameLayout", m_Activity);
+                    m_Container.Call("setAlpha", 0.01f);
+                    var lp = new AndroidJavaObject("android.widget.FrameLayout$LayoutParams", TexWidth, TexHeight);
+                    m_Container.Call("addView", m_WebView, lp);
+
+                    var rootLp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
+                    m_Activity.Call("addContentView", m_Container, rootLp);
 
                     var bmpClass = new AndroidJavaClass("android.graphics.Bitmap");
                     var cfgClass = new AndroidJavaClass("android.graphics.Bitmap$Config");
@@ -339,8 +378,8 @@ namespace CardboardXR.Demos.Browser
                         long now = sysClock.CallStatic<long>("uptimeMillis");
                         var down = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now, 0, (float)x, (float)y, 0);
                         var up = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + 40, 1, (float)x, (float)y, 0);
-                        m_WebView.Call("dispatchTouchEvent", down);
-                        m_WebView.Call("dispatchTouchEvent", up);
+                        m_WebView.Call<bool>("dispatchTouchEvent", down);
+                        m_WebView.Call<bool>("dispatchTouchEvent", up);
                         down.Call("recycle");
                         up.Call("recycle");
                     }
