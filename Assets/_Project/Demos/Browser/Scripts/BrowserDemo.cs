@@ -121,7 +121,6 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
             CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "1:1", 115f, 392f, 68f, 84f, () => TogglePassthroughAspect());
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
@@ -131,8 +130,8 @@ namespace CardboardXR.Demos.Browser
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(18f, 392f);
-            urlRt.sizeDelta = new Vector2(115f, 80f);
+            urlRt.anchoredPosition = new Vector2(80f, 392f);
+            urlRt.sizeDelta = new Vector2(145f, 80f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             m_UrlLabel.fontSize = 15;
@@ -434,6 +433,16 @@ namespace CardboardXR.Demos.Browser
             if (m_WebView != null && !m_CopyInFlight && Time.unscaledTime >= m_NextCaptureTime)
             {
                 m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
+                m_Activity?.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+                {
+                    try
+                    {
+                        m_WebView.Call("evaluateJavascript",
+                            "(function(){var v=document.querySelector('video');if(!v||v.paused)return;var c=document.getElementById('__vr_vid');if(!c){c=document.createElement('canvas');c.id='__vr_vid';c.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;';v.parentElement&&v.parentElement.appendChild(c);}c.width=v.videoWidth||640;c.height=v.videoHeight||360;c.getContext('2d').drawImage(v,0,0,c.width,c.height);})();",
+                            null);
+                    }
+                    catch { }
+                }));
                 CaptureWebViewPixelCopy();
             }
 #endif
@@ -459,7 +468,6 @@ namespace CardboardXR.Demos.Browser
                         m_CopyListener = new PixelCopyListenerProxy(this);
 
                         m_WebView = new AndroidJavaObject("android.webkit.WebView", m_Activity);
-                        m_WebView.Call("setLayerType", 1, null);
                         m_WebView.Call("setBackgroundColor", unchecked((int)0xFF10141C));
 
                         var settings = m_WebView.Call<AndroidJavaObject>("getSettings");
@@ -475,7 +483,7 @@ namespace CardboardXR.Demos.Browser
                         m_Dialog = new AndroidJavaObject("android.app.Dialog", m_Activity);
                         m_Dialog.Call<bool>("requestWindowFeature", 1);
                         var dlgWin = m_Dialog.Call<AndroidJavaObject>("getWindow");
-                        dlgWin.Call("addFlags", 8 | 16 | 32);
+                        dlgWin.Call("addFlags", 8 | 16 | 32 | 512);
                         dlgWin.Call("setDimAmount", 0f);
                         var attrs = dlgWin.Call<AndroidJavaObject>("getAttributes");
                         attrs.Set("x", 0);
@@ -488,6 +496,7 @@ namespace CardboardXR.Demos.Browser
                         var lp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
                         m_Dialog.Call("setContentView", m_WebView, lp);
                         m_Dialog.Call("show");
+                        dlgWin.Call("setLayout", TexWidth, TexHeight);
 
                         var bmpClass = new AndroidJavaClass("android.graphics.Bitmap");
                         var cfgClass = new AndroidJavaClass("android.graphics.Bitmap$Config");
@@ -507,22 +516,6 @@ namespace CardboardXR.Demos.Browser
             {
                 if (m_UrlLabel != null)
                     m_UrlLabel.text = "Init: " + e.GetType().Name;
-            }
-#endif
-        }
-        void LoadUrl(string url)
-        {
-            m_CurrentUrl = url;
-            if (m_UrlLabel != null)
-                m_UrlLabel.text = url.Replace("https://", "").Replace("www.", "");
-
-#if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-            {
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    m_WebView.Call("loadUrl", url);
-                }));
             }
 #endif
         }
