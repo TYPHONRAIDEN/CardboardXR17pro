@@ -120,6 +120,7 @@ namespace CardboardXR.Stereo
                     });
                 }
             }
+        }
             
         void OnDestroy()
         {
