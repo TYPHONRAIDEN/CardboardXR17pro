@@ -185,6 +185,11 @@ namespace ProjectBootstrap
             var list = new System.Collections.Generic.List<UnityEditor.EditorBuildSettingsScene>();
             foreach (var path in scenes)
                 list.Add(new UnityEditor.EditorBuildSettingsScene(path, true));
+
+            string browserScene = "Assets/_Project/Demos/Browser/Browser.unity";
+            if (!System.Array.Exists(scenes, s => s == browserScene))
+                list.Add(new UnityEditor.EditorBuildSettingsScene(browserScene, true));
+
             UnityEditor.EditorBuildSettings.scenes = list.ToArray();
         }
 
