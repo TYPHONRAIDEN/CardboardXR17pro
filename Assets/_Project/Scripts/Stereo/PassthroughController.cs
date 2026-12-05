@@ -90,9 +90,28 @@ namespace CardboardXR.Stereo
         // After the other components' OnEnable, so the mode set here sticks.
         void Start()
         {
-            m_ArViewActive = LaunchOptions.GetInt("arView", 0) != 0;
+            m_ArViewActive = LaunchOptions.GetInt("arview", 0) != 0;
             if (LaunchOptions.GetInt("passthrough", 0) != 0)
                 SetPassthrough(true);
+
+            if (m_Toggle != null && m_Toggle.transform.parent != null)
+            {
+                var rt = m_Toggle.GetComponent<RectTransform>();
+                Vector2 pos = rt != null ? rt.anchoredPosition + new Vector2(0f, -64f) : new Vector2(0f, -64f);
+                M3Button aspectBtn = null;
+                aspectBtn = M3.Button(
+                    "PassthroughAspectToggle",
+                    m_Toggle.transform.parent,
+                    FillLensView ? "View: 1:1" : "View: 16:9",
+                    M3Button.Variant.Tonal,
+                    pos,
+                    () =>
+                    {
+                        FillLensView = !FillLensView;
+                        if (aspectBtn != null)
+                            aspectBtn.Label = FillLensView ? "View: 1:1" : "View: 16:9";
+                    });
+            }
         }
 
         void OnDestroy()
@@ -187,7 +206,8 @@ namespace CardboardXR.Stereo
             // Screen UV maps to NDC as 2uv - 1, which ARCore's projection maps to camera space at unit
             // distance as (ndc + p02) / p00 across and (ndc + p12) / p11 up.
             var projection = args.projectionMatrix.Value;
-            m_FrustumSize = new Vector2(2f * size.x / projection.m00, 2f * size.y / projection.m11);
+            float lensBoost = FillLensView ? 1.45f : 1f;
+            m_FrustumSize = new Vector2(2f * size.x * lensBoost / projection.m00, 2f * size.y * lensBoost / projection.m11);
             m_FrustumCenter = new Vector2(
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
