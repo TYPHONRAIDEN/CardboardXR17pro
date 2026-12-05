@@ -26,6 +26,7 @@ namespace CardboardXR.Stereo
     // screen, at the price of the image's delay, which only matters in a viewer.
     public class PassthroughController : MonoBehaviour
     {
+        public static bool FillLensView = false;
         static readonly int k_DisplayTransformId = Shader.PropertyToID("_UnityDisplayTransform");
         // The nearest the image comes, in meters.
         const float k_MinDistance = 0.2f;
@@ -157,8 +158,18 @@ namespace CardboardXR.Stereo
             // Always the whole camera image, in both views. Mono once cropped it to ARCore's
             // screen-shaped rectangle so it filled the screen, as an ordinary AR app does, but seeing
             // everything the camera saw was better even at the price of a border around it.
-            if (!TryWidenDisplayTransform(args.displayMatrix.Value, out var widened, out var min, out var max))
+            Matrix4x4 widened;
+            Vector2 min, max;
+            if (FillLensView)
+            {
+                widened = args.displayMatrix.Value;
+                min = Vector2.zero;
+                max = Vector2.one;
+            }
+            else if (!TryWidenDisplayTransform(args.displayMatrix.Value, out widened, out min, out max))
+            {
                 return;
+            }
 
             if (m_CameraMaterial == null)
             {
