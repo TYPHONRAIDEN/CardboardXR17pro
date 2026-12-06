@@ -7,14 +7,19 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
 
 import java.nio.ByteBuffer;
 
@@ -26,6 +31,11 @@ public class WebSurfaceBridge {
     private final Bitmap bitmap;
     private WebView webView;
     private Dialog dialog;
+    private FrameLayout cinemaRoot;
+    private WebView leftEyeWeb;
+    private WebView rightEyeWeb;
+    private boolean cinemaActive = false;
+    private String currentUrl;
     private volatile byte[] latestBytes;
     private volatile boolean frameReady = false;
     private volatile boolean copyInFlight = false;
@@ -34,6 +44,7 @@ public class WebSurfaceBridge {
         this.activity = activity;
         this.width = width;
         this.height = height;
+        this.currentUrl = initialUrl;
         this.handler = new Handler(Looper.getMainLooper());
         this.bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
 
@@ -42,15 +53,7 @@ public class WebSurfaceBridge {
             public void run() {
                 try {
                     webView = new WebView(activity);
-                    webView.setBackgroundColor(0xFF10141C);
-                    webView.setInitialScale(65);
-                    WebSettings settings = webView.getSettings();
-                    settings.setJavaScriptEnabled(true);
-                    settings.setDomStorageEnabled(true);
-                    settings.setMediaPlaybackRequiresUserGesture(false);
-                    settings.setUseWideViewPort(true);
-                    settings.setLoadWithOverviewMode(true);
-                    webView.setWebViewClient(new WebViewClient());
+                    configureWebView(webView);
 
                     dialog = new Dialog(activity);
                     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -84,8 +87,116 @@ public class WebSurfaceBridge {
         });
     }
 
+    private void configureWebView(WebView wv) {
+        wv.setBackgroundColor(0xFF10141C);
+        wv.setInitialScale(100);
+        WebSettings settings = wv.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUseWideViewPort(false);
+        settings.setLoadWithOverviewMode(false);
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                currentUrl = url;
+                return false;
+            }
+        });
+    }
+
+    public void toggleCinemaMode() {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (cinemaActive) {
+                    closeCinemaInternal();
+                } else {
+                    openCinemaInternal();
+                }
+            }
+        });
+    }
+
+    private void openCinemaInternal() {
+        if (cinemaActive) return;
+        cinemaActive = true;
+        String urlToPlay = (webView != null && webView.getUrl() != null) ? webView.getUrl() : currentUrl;
+
+        DisplayMetrics dm = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        int screenW = Math.max(dm.widthPixels, dm.heightPixels);
+        int screenH = Math.min(dm.widthPixels, dm.heightPixels);
+
+        int eyeW = screenW / 2;
+        int paneW = (int) (eyeW * 0.72f);
+        int paneH = (int) (paneW * 9f / 16f);
+        int topMargin = (screenH - paneH) / 2;
+        int leftMargin = (eyeW - paneW) / 2;
+
+        cinemaRoot = new FrameLayout(activity);
+        cinemaRoot.setBackgroundColor(0xCC000000);
+
+        leftEyeWeb = new WebView(activity);
+        configureWebView(leftEyeWeb);
+        FrameLayout.LayoutParams lpLeft = new FrameLayout.LayoutParams(paneW, paneH);
+        lpLeft.leftMargin = leftMargin;
+        lpLeft.topMargin = topMargin;
+        cinemaRoot.addView(leftEyeWeb, lpLeft);
+
+        rightEyeWeb = new WebView(activity);
+        configureWebView(rightEyeWeb);
+        rightEyeWeb.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        FrameLayout.LayoutParams lpRight = new FrameLayout.LayoutParams(paneW, paneH);
+        lpRight.leftMargin = eyeW + leftMargin;
+        lpRight.topMargin = topMargin;
+        cinemaRoot.addView(rightEyeWeb, lpRight);
+
+        Button exitBtn = new Button(activity);
+        exitBtn.setText("Exit Cinema");
+        exitBtn.setTextColor(0xFFFFFFFF);
+        exitBtn.setBackgroundColor(0xCC2563EB);
+        FrameLayout.LayoutParams btnLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        btnLp.topMargin = 24;
+        exitBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeCinemaInternal();
+            }
+        });
+        cinemaRoot.addView(exitBtn, btnLp);
+
+        activity.addContentView(cinemaRoot, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        leftEyeWeb.loadUrl(urlToPlay);
+        rightEyeWeb.loadUrl(urlToPlay);
+    }
+
+    private void closeCinemaInternal() {
+        cinemaActive = false;
+        if (cinemaRoot != null) {
+            ViewGroup parent = (ViewGroup) cinemaRoot.getParent();
+            if (parent != null) parent.removeView(cinemaRoot);
+            cinemaRoot = null;
+        }
+        if (leftEyeWeb != null) {
+            leftEyeWeb.destroy();
+            leftEyeWeb = null;
+        }
+        if (rightEyeWeb != null) {
+            rightEyeWeb.destroy();
+            rightEyeWeb = null;
+        }
+    }
     public void requestFrame() {
-        if (copyInFlight || dialog == null || webView == null) return;
+        if (cinemaActive || copyInFlight || dialog == null || webView == null) return;
         copyInFlight = true;
         activity.runOnUiThread(new Runnable() {
             @Override
@@ -130,11 +241,14 @@ public class WebSurfaceBridge {
     }
 
     public void loadUrl(final String url) {
+        currentUrl = url;
         if (webView != null) {
             activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     webView.loadUrl(url);
+                    if (leftEyeWeb != null) leftEyeWeb.loadUrl(url);
+                    if (rightEyeWeb != null) rightEyeWeb.loadUrl(url);
                 }
             });
         }
@@ -210,6 +324,7 @@ public class WebSurfaceBridge {
             @Override
             public void run() {
                 try {
+                    closeCinemaInternal();
                     if (dialog != null) {
                         dialog.dismiss();
                         dialog = null;
