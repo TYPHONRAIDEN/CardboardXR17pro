@@ -1,91 +1,132 @@
 package com.cardboardxr.browser;
 
 import android.app.Activity;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.PorterDuff;
-import android.graphics.SurfaceTexture;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
-import android.view.Surface;
-import android.view.View;
+import android.view.PixelCopy;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
+
+import java.nio.ByteBuffer;
 
 public class WebSurfaceBridge {
     private final Activity activity;
     private final int width;
     private final int height;
+    private final Handler handler;
+    private final Bitmap bitmap;
     private WebView webView;
-    private SurfaceTexture surfaceTexture;
-    private Surface surface;
-    private volatile boolean frameAvailable = false;
+    private Dialog dialog;
+    private volatile byte[] latestBytes;
+    private volatile boolean frameReady = false;
+    private volatile boolean copyInFlight = false;
 
-    public WebSurfaceBridge(Activity activity, int texId, int width, int height, final String initialUrl) {
+    public WebSurfaceBridge(Activity activity, int width, int height, final String initialUrl) {
         this.activity = activity;
         this.width = width;
         this.height = height;
-
-        surfaceTexture = new SurfaceTexture(texId);
-        surfaceTexture.setDefaultBufferSize(width, height);
-        surfaceTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
-            @Override
-            public void onFrameAvailable(SurfaceTexture st) {
-                frameAvailable = true;
-            }
-        });
-        surface = new Surface(surfaceTexture);
+        this.handler = new Handler(Looper.getMainLooper());
+        this.bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
 
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                webView = new WebView(activity) {
-                    @Override
-                    public void draw(Canvas canvas) {
-                        if (surface != null && surface.isValid()) {
-                            try {
-                                Canvas sCanvas = surface.lockHardwareCanvas();
-                                sCanvas.drawColor(Color.BLACK, PorterDuff.Mode.CLEAR);
-                                super.draw(sCanvas);
-                                surface.unlockCanvasAndPost(sCanvas);
-                            } catch (Exception ignored) {
-                            }
-                        }
-                    }
-                };
-                webView.setBackgroundColor(0xFF10141C);
-                webView.setInitialScale(65);
-                WebSettings settings = webView.getSettings();
-                settings.setJavaScriptEnabled(true);
-                settings.setDomStorageEnabled(true);
-                settings.setMediaPlaybackRequiresUserGesture(false);
-                settings.setUseWideViewPort(true);
-                settings.setLoadWithOverviewMode(true);
-                webView.setWebViewClient(new WebViewClient());
+                try {
+                    webView = new WebView(activity);
+                    webView.setBackgroundColor(0xFF10141C);
+                    webView.setInitialScale(65);
+                    WebSettings settings = webView.getSettings();
+                    settings.setJavaScriptEnabled(true);
+                    settings.setDomStorageEnabled(true);
+                    settings.setMediaPlaybackRequiresUserGesture(false);
+                    settings.setUseWideViewPort(true);
+                    settings.setLoadWithOverviewMode(true);
+                    webView.setWebViewClient(new WebViewClient());
 
-                FrameLayout container = new FrameLayout(activity);
-                container.setAlpha(0.01f);
-                container.addView(webView, new FrameLayout.LayoutParams(width, height));
-                activity.addContentView(container, new ViewGroup.LayoutParams(width, height));
-                webView.loadUrl(initialUrl);
+                    dialog = new Dialog(activity);
+                    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                    Window dlgWin = dialog.getWindow();
+                    if (dlgWin != null) {
+                        dlgWin.addFlags(
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE |
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN |
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        );
+                        dlgWin.setDimAmount(0f);
+                        WindowManager.LayoutParams attrs = dlgWin.getAttributes();
+                        attrs.x = 0;
+                        attrs.y = 0;
+                        attrs.width = width;
+                        attrs.height = height;
+                        attrs.alpha = 0.01f;
+                        dlgWin.setAttributes(attrs);
+                    }
+
+                    dialog.setContentView(webView, new ViewGroup.LayoutParams(width, height));
+                    dialog.show();
+                    if (dlgWin != null) {
+                        dlgWin.setLayout(width, height);
+                    }
+                    webView.loadUrl(initialUrl);
+                } catch (Exception ignored) {
+                }
             }
         });
     }
 
-    public void updateTexture() {
-        if (frameAvailable && surfaceTexture != null) {
-            frameAvailable = false;
-            try {
-                surfaceTexture.updateTexImage();
-            } catch (Exception ignored) {
+    public void requestFrame() {
+        if (copyInFlight || dialog == null || webView == null) return;
+        copyInFlight = true;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Window dlgWin = dialog.getWindow();
+                    if (dlgWin == null) {
+                        copyInFlight = false;
+                        return;
+                    }
+                    Rect srcRect = new Rect(0, 0, width, height);
+                    PixelCopy.request(dlgWin, srcRect, bitmap, new PixelCopy.OnPixelCopyFinishedListener() {
+                        @Override
+                        public void onPixelCopyFinished(int copyResult) {
+                            try {
+                                if (copyResult == PixelCopy.SUCCESS) {
+                                    ByteBuffer buf = ByteBuffer.allocate(width * height * 4);
+                                    bitmap.copyPixelsToBuffer(buf);
+                                    latestBytes = buf.array();
+                                    frameReady = true;
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                copyInFlight = false;
+                            }
+                        }
+                    }, handler);
+                } catch (Exception ignored) {
+                    copyInFlight = false;
+                }
             }
-        }
-        if (webView != null) {
-            webView.postInvalidate();
-        }
+        });
+    }
+
+    public boolean hasNewFrame() {
+        return frameReady;
+    }
+
+    public byte[] consumeFrame() {
+        frameReady = false;
+        return latestBytes;
     }
 
     public void loadUrl(final String url) {
@@ -168,22 +209,16 @@ public class WebSurfaceBridge {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (webView != null) {
-                    ViewGroup parent = (ViewGroup) webView.getParent();
-                    if (parent != null) {
-                        ViewGroup root = (ViewGroup) parent.getParent();
-                        if (root != null) root.removeView(parent);
+                try {
+                    if (dialog != null) {
+                        dialog.dismiss();
+                        dialog = null;
                     }
-                    webView.destroy();
-                    webView = null;
-                }
-                if (surface != null) {
-                    surface.release();
-                    surface = null;
-                }
-                if (surfaceTexture != null) {
-                    surfaceTexture.release();
-                    surfaceTexture = null;
+                    if (webView != null) {
+                        webView.destroy();
+                        webView = null;
+                    }
+                } catch (Exception ignored) {
                 }
             }
         });
