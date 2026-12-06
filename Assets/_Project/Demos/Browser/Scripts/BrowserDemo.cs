@@ -15,8 +15,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 1280;
-        const int TexHeight = 720;
+        const int TexWidth = 960;
+        const int TexHeight = 540;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
@@ -30,6 +30,7 @@ namespace CardboardXR.Demos.Browser
         VideoPlayer m_VideoPlayer;
         RenderTexture m_VideoRT;
         bool m_IsPlaying3D;
+        float m_NextCopyTime;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_Bridge;
@@ -78,7 +79,7 @@ namespace CardboardXR.Demos.Browser
             canvasGo.AddComponent<GazeCanvas>();
             
             var rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1320f, 890f);
+            rt.sizeDelta = new Vector2(1320f, 845f);
             canvasGo.transform.localScale = Vector3.one * 0.0012f;
 
             var bg = canvasGo.AddComponent<Image>();
@@ -88,7 +89,7 @@ namespace CardboardXR.Demos.Browser
             screenGo.transform.SetParent(canvasGo.transform, false);
             var screenRt = screenGo.AddComponent<RectTransform>();
             screenRt.anchoredPosition = new Vector2(0f, -48f);
-            screenRt.sizeDelta = new Vector2(1300f, 780f);
+            screenRt.sizeDelta = new Vector2(1300f, 732f);
 
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
             m_ScreenImage = screenGo.AddComponent<RawImage>();
@@ -574,21 +575,20 @@ namespace CardboardXR.Demos.Browser
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge != null)
+            if (m_Bridge != null && !m_IsPlaying3D)
             {
                 if (m_Bridge.Call<bool>("hasNewFrame"))
                 {
-                    byte[] bytes = m_Bridge.Call<byte[]>("consumeFrame");
-                    if (bytes != null && bytes.Length == TexWidth * TexHeight * 4 && m_WebTexture != null)
+                    byte[] raw = m_Bridge.Call<byte[]>("consumeFrame");
+                    if (raw != null && raw.Length == TexWidth * TexHeight * 4)
                     {
-                        m_WebTexture.LoadRawTextureData(bytes);
+                        m_WebTexture.LoadRawTextureData(raw);
                         m_WebTexture.Apply(false);
                     }
                 }
-
-                if (Time.unscaledTime >= m_NextCaptureTime)
+                if (Time.unscaledTime >= m_NextCopyTime)
                 {
-                    m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
+                    m_NextCopyTime = Time.unscaledTime + 0.042f;
                     m_Bridge.Call("requestFrame");
                 }
             }
