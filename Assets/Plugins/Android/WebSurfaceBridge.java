@@ -110,7 +110,7 @@ public class WebSurfaceBridge {
                 }
             }
         });
-
+    }
     public void toggleCinemaMode() {
         activity.runOnUiThread(new Runnable() {
             @Override
