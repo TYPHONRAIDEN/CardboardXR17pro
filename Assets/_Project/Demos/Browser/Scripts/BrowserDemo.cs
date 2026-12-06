@@ -1,4 +1,7 @@
 using System;
+using System.Collections;
+using UnityEngine.Video;
+using UnityEngine.Networking;
 using CardboardXR.Demos;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
@@ -24,6 +27,9 @@ namespace CardboardXR.Demos.Browser
         string m_TypedBuffer = "https://";
         string m_CurrentUrl = "https://youtube.com";
         float m_WindowScale = 0.75f;
+        VideoPlayer m_VideoPlayer;
+        RenderTexture m_VideoRT;
+        bool m_IsPlaying3D;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_Bridge;
@@ -102,7 +108,7 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
             CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "Cinema", 102f, 392f, 92f, 84f, () => ToggleCinema());
+            CreateButton(canvasGo.transform, "Play 3D", 102f, 392f, 92f, 84f, () => TogglePlay3D());
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
@@ -165,12 +171,168 @@ namespace CardboardXR.Demos.Browser
             m_WindowRoot.localScale = Vector3.one * m_WindowScale;
         }
         
-        void ToggleCinema()
+        void TogglePlay3D()
         {
+            if (m_IsPlaying3D)
+            {
+                StopPlay3D();
+                return;
+            }
+
+            string activeUrl = m_CurrentUrl;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            m_Bridge?.Call("toggleCinemaMode");
+            if (m_Bridge != null)
+            {
+                try { activeUrl = m_Bridge.Call<string>("getCurrentUrl"); } catch { }
+            }
 #endif
+            StartCoroutine(PlayYouTube3DCoroutine(activeUrl));
         }
+
+        void StopPlay3D()
+        {
+            m_IsPlaying3D = false;
+            if (m_VideoPlayer != null)
+                m_VideoPlayer.Stop();
+            if (m_ScreenImage != null && m_WebTexture != null)
+                m_ScreenImage.texture = m_WebTexture;
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = m_CurrentUrl.Replace("https://", "").Replace("www.", "");
+        }
+
+        IEnumerator PlayYouTube3DCoroutine(string pageUrl)
+        {
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = "Loading 3D video...";
+
+            if (pageUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                pageUrl.Contains(".m3u8"))
+            {
+                StartNativeVideo(pageUrl);
+                yield break;
+            }
+
+            string videoId = ExtractYouTubeId(pageUrl);
+            if (string.IsNullOrEmpty(videoId))
+            {
+                if (m_UrlLabel != null)
+                    m_UrlLabel.text = "Open a video first";
+                yield break;
+            }
+
+            string[] pipedMirrors =
+            {
+                "https://pipedapi." + "kavin.rocks/streams/" + videoId,
+                "https://pipedapi." + "adminforge.de/streams/" + videoId,
+                "https://api.piped." + "private.coffee/streams/" + videoId
+            };
+
+            string streamUrl = null;
+            foreach (string api in pipedMirrors)
+            {
+                using (var req = UnityWebRequest.Get(api))
+                {
+                    req.timeout = 8;
+                    yield return req.SendWebRequest();
+                    if (req.result == UnityWebRequest.Result.Success)
+                    {
+                        streamUrl = ParseStreamUrlFromJson(req.downloadHandler.text);
+                        if (!string.IsNullOrEmpty(streamUrl))
+                            break;
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(streamUrl))
+            {
+                if (m_UrlLabel != null)
+                    m_UrlLabel.text = "Stream unavailable";
+                yield break;
+            }
+
+            StartNativeVideo(streamUrl);
+        }
+
+        void StartNativeVideo(string streamUrl)
+        {
+            if (m_VideoRT == null)
+            {
+                m_VideoRT = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32);
+                m_VideoRT.Create();
+            }
+
+            if (m_VideoPlayer == null)
+            {
+                m_VideoPlayer = gameObject.AddComponent<VideoPlayer>();
+                m_VideoPlayer.playOnAwake = false;
+                m_VideoPlayer.renderMode = VideoRenderMode.RenderTexture;
+                m_VideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
+                m_VideoPlayer.isLooping = false;
+            }
+
+            m_VideoPlayer.targetTexture = m_VideoRT;
+            m_VideoPlayer.source = VideoSource.Url;
+            m_VideoPlayer.url = streamUrl;
+            m_VideoPlayer.Prepare();
+            m_VideoPlayer.prepareCompleted += OnVideoPrepared;
+        }
+
+        void OnVideoPrepared(VideoPlayer vp)
+        {
+            vp.prepareCompleted -= OnVideoPrepared;
+            m_IsPlaying3D = true;
+            if (m_ScreenImage != null)
+                m_ScreenImage.texture = m_VideoRT;
+            if (m_UrlLabel != null)
+                m_UrlLabel.text = "3D Playing (tap Play 3D to exit)";
+            vp.Play();
+        }
+
+        static string ExtractYouTubeId(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return null;
+            int vIdx = url.IndexOf("v=", StringComparison.Ordinal);
+            if (vIdx >= 0)
+            {
+                string sub = url.Substring(vIdx + 2);
+                int amp = sub.IndexOf('&');
+                return amp >= 0 ? sub.Substring(0, amp) : sub;
+            }
+            int shortIdx = url.IndexOf("youtu.be/", StringComparison.Ordinal);
+            if (shortIdx >= 0)
+            {
+                string sub = url.Substring(shortIdx + 9);
+                int q = sub.IndexOfAny(new[] { '?', '&', '/' });
+                return q >= 0 ? sub.Substring(0, q) : sub;
+            }
+            return null;
+        }
+
+        static string ParseStreamUrlFromJson(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            int hlsIdx = json.IndexOf("\"hls\":\"", StringComparison.Ordinal);
+            if (hlsIdx >= 0)
+            {
+                int start = hlsIdx + 7;
+                int end = json.IndexOf('"', start);
+                if (end > start)
+                {
+                    string hls = json.Substring(start, end - start).Replace("\\/", "/");
+                    if (hls.StartsWith("http")) return hls;
+                }
+            }
+            int urlIdx = json.IndexOf("\"url\":\"https://", StringComparison.Ordinal);
+            if (urlIdx >= 0)
+            {
+                int start = urlIdx + 7;
+                int end = json.IndexOf('"', start);
+                if (end > start)
+                    return json.Substring(start, end - start).Replace("\\/", "/");
+            }
+            return null;
+        }
+
 
         void TogglePassthroughAspect()
         {
