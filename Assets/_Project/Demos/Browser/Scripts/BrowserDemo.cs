@@ -12,8 +12,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 960;
-        const int TexHeight = 540;
+        const int TexWidth = 640;
+        const int TexHeight = 360;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
@@ -26,16 +26,8 @@ namespace CardboardXR.Demos.Browser
         float m_WindowScale = 0.75f;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-        AndroidJavaObject m_WebView;
-        AndroidJavaObject m_Dialog;
+        AndroidJavaObject m_Bridge;
         AndroidJavaObject m_Activity;
-        AndroidJavaObject m_Bitmap;
-        AndroidJavaObject m_Handler;
-        AndroidJavaProxy m_CopyListener;
-        byte[] m_PixelBuffer;
-        bool m_FrameReady;
-        bool m_CopyInFlight;
-        float m_NextCaptureTime;
 #endif
 
         public override void OnDemoEnter(CoreServices core)
@@ -54,22 +46,10 @@ namespace CardboardXR.Demos.Browser
         void OnDestroy()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
+            if (m_Bridge != null)
             {
-                var wv = m_WebView;
-                var dlg = m_Dialog;
-                m_WebView = null;
-                m_Dialog = null;
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    try
-                    {
-                        if (dlg != null)
-                            dlg.Call("dismiss");
-                        wv.Call("destroy");
-                    }
-                    catch { }
-                }));
+                try { m_Bridge.Call("destroy"); } catch { }
+                m_Bridge = null;
             }
 #endif
         }
@@ -423,28 +403,8 @@ namespace CardboardXR.Demos.Browser
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_FrameReady && m_PixelBuffer != null && m_WebTexture != null)
-            {
-                m_FrameReady = false;
-                m_WebTexture.LoadRawTextureData(m_PixelBuffer);
-                m_WebTexture.Apply(false);
-            }
-
-            if (m_WebView != null && !m_CopyInFlight && Time.unscaledTime >= m_NextCaptureTime)
-            {
-                m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
-                m_Activity?.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    try
-                    {
-                        m_WebView.Call("evaluateJavascript",
-                            "(function(){var v=document.querySelector('video');if(!v||v.paused)return;var c=document.getElementById('__vr_vid');if(!c){c=document.createElement('canvas');c.id='__vr_vid';c.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;';v.parentElement&&v.parentElement.appendChild(c);}c.width=v.videoWidth||640;c.height=v.videoHeight||360;c.getContext('2d').drawImage(v,0,0,c.width,c.height);})();",
-                            null);
-                    }
-                    catch { }
-                }));
-                CaptureWebViewPixelCopy();
-            }
+            if (m_Bridge != null)
+                m_Bridge.Call("updateTexture");
 #endif
         }
 
@@ -458,68 +418,26 @@ namespace CardboardXR.Demos.Browser
                     m_Activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
                 }
 
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    try
-                    {
-                        var looperClass = new AndroidJavaClass("android.os.Looper");
-                        var mainLooper = looperClass.CallStatic<AndroidJavaObject>("getMainLooper");
-                        m_Handler = new AndroidJavaObject("android.os.Handler", mainLooper);
-                        m_CopyListener = new PixelCopyListenerProxy(this);
+                int texId = (int)m_WebTexture.GetNativeTexturePtr();
+                m_WebTexture = Texture2D.CreateExternalTexture(TexWidth, TexHeight, TextureFormat.RGBA32, false, false, (IntPtr)texId);
+                m_ScreenImage.texture = m_WebTexture;
 
-                        m_WebView = new AndroidJavaObject("android.webkit.WebView", m_Activity);
-                        m_WebView.Call("setBackgroundColor", unchecked((int)0xFF10141C));
-
-                        var settings = m_WebView.Call<AndroidJavaObject>("getSettings");
-                        settings.Call("setJavaScriptEnabled", true);
-                        settings.Call("setDomStorageEnabled", true);
-                        settings.Call("setMediaPlaybackRequiresUserGesture", false);
-                        settings.Call("setUseWideViewPort", true);
-                        settings.Call("setLoadWithOverviewMode", true);
-
-                        var client = new AndroidJavaObject("android.webkit.WebViewClient");
-                        m_WebView.Call("setWebViewClient", client);
-
-                        m_Dialog = new AndroidJavaObject("android.app.Dialog", m_Activity);
-                        m_Dialog.Call<bool>("requestWindowFeature", 1);
-                        var dlgWin = m_Dialog.Call<AndroidJavaObject>("getWindow");
-                        dlgWin.Call("addFlags", 8 | 16 | 32 | 512);
-                        dlgWin.Call("setDimAmount", 0f);
-                        var attrs = dlgWin.Call<AndroidJavaObject>("getAttributes");
-                        attrs.Set("x", 0);
-                        attrs.Set("y", 0);
-                        attrs.Set("width", TexWidth);
-                        attrs.Set("height", TexHeight);
-                        attrs.Set("alpha", 0.01f);
-                        dlgWin.Call("setAttributes", attrs);
-
-                        var lp = new AndroidJavaObject("android.view.ViewGroup$LayoutParams", TexWidth, TexHeight);
-                        m_Dialog.Call("setContentView", m_WebView, lp);
-                        m_Dialog.Call("show");
-                        dlgWin.Call("setLayout", TexWidth, TexHeight);
-
-                        var bmpClass = new AndroidJavaClass("android.graphics.Bitmap");
-                        var cfgClass = new AndroidJavaClass("android.graphics.Bitmap$Config");
-                        var argb8888 = cfgClass.GetStatic<AndroidJavaObject>("ARGB_8888");
-                        m_Bitmap = bmpClass.CallStatic<AndroidJavaObject>("createBitmap", TexWidth, TexHeight, argb8888);
-
-                        m_WebView.Call("loadUrl", url);
-                    }
-                    catch (Exception inner)
-                    {
-                        if (m_UrlLabel != null)
-                            m_UrlLabel.text = "WV: " + inner.GetType().Name;
-                    }
-                }));
+                m_Bridge = new AndroidJavaObject(
+                    "com.cardboardxr.browser.WebSurfaceBridge",
+                    m_Activity,
+                    texId,
+                    TexWidth,
+                    TexHeight,
+                    url);
             }
             catch (Exception e)
             {
                 if (m_UrlLabel != null)
-                    m_UrlLabel.text = "Init: " + e.GetType().Name;
+                    m_UrlLabel.text = "WV: " + e.GetType().Name;
             }
 #endif
         }
-        
+
         void LoadUrl(string url)
         {
             m_CurrentUrl = url;
@@ -527,165 +445,38 @@ namespace CardboardXR.Demos.Browser
                 m_UrlLabel.text = url.Replace("https://", "").Replace("www.", "");
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-            {
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    m_WebView.Call("loadUrl", url);
-                }));
-            }
+            m_Bridge?.Call("loadUrl", url);
 #endif
         }
 
         void GoBack()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    if (m_WebView.Call<bool>("canGoBack"))
-                        m_WebView.Call("goBack");
-                }));
+            m_Bridge?.Call("goBack");
 #endif
         }
 
         void GoForward()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    if (m_WebView.Call<bool>("canGoForward"))
-                        m_WebView.Call("goForward");
-                }));
+            m_Bridge?.Call("goForward");
 #endif
         }
 
         void ScrollWeb(int direction)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-            {
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    try
-                    {
-                        using (var sysClock = new AndroidJavaClass("android.os.SystemClock"))
-                        using (var motionEvent = new AndroidJavaClass("android.view.MotionEvent"))
-                        {
-                            long now = sysClock.CallStatic<long>("uptimeMillis");
-                            float cx = TexWidth * 0.5f;
-                            float startY = TexHeight * 0.55f;
-                            float endY = startY + (direction * 240f);
-
-                            var down = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now, 0, cx, startY, 0);
-                            m_WebView.Call<bool>("dispatchTouchEvent", down);
-                            down.Call("recycle");
-
-                            for (int i = 1; i <= 4; i++)
-                            {
-                                float y = Mathf.Lerp(startY, endY, i / 4f);
-                                var move = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + i * 15, 2, cx, y, 0);
-                                m_WebView.Call<bool>("dispatchTouchEvent", move);
-                                move.Call("recycle");
-                            }
-
-                            var up = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + 75, 1, cx, endY, 0);
-                            m_WebView.Call<bool>("dispatchTouchEvent", up);
-                            up.Call("recycle");
-                        }
-                    }
-                    catch { }
-                }));
-            }
+            m_Bridge?.Call("sendSwipe", direction);
 #endif
         }
 
         void SendTouchClick(int x, int y)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Activity != null && m_WebView != null)
-            {
-                m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-                {
-                    using (var sysClock = new AndroidJavaClass("android.os.SystemClock"))
-                    using (var motionEvent = new AndroidJavaClass("android.view.MotionEvent"))
-                    {
-                        long now = sysClock.CallStatic<long>("uptimeMillis");
-                        var down = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now, 0, (float)x, (float)y, 0);
-                        var up = motionEvent.CallStatic<AndroidJavaObject>("obtain", now, now + 40, 1, (float)x, (float)y, 0);
-                        m_WebView.Call<bool>("dispatchTouchEvent", down);
-                        m_WebView.Call<bool>("dispatchTouchEvent", up);
-                        down.Call("recycle");
-                        up.Call("recycle");
-                    }
-                }));
-            }
+            m_Bridge?.Call("sendClick", (float)x, (float)y);
 #endif
         }
 #if UNITY_ANDROID && !UNITY_EDITOR
-        void CaptureWebViewPixelCopy()
-        {
-            if (m_Activity == null || m_Dialog == null || m_WebView == null || m_Bitmap == null || m_Handler == null)
-                return;
-
-            m_CopyInFlight = true;
-            m_Activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
-            {
-                try
-                {
-                    var dlgWin = m_Dialog.Call<AndroidJavaObject>("getWindow");
-                    var srcRect = new AndroidJavaObject("android.graphics.Rect", 0, 0, TexWidth, TexHeight);
-                    using (var pixelCopy = new AndroidJavaClass("android.view.PixelCopy"))
-                    {
-                        pixelCopy.CallStatic("request", dlgWin, srcRect, m_Bitmap, m_CopyListener, m_Handler);
-                    }
-                }
-                catch
-                {
-                    m_CopyInFlight = false;
-                }
-            }));
-        }
-
-        internal void OnPixelCopyComplete(int copyResult)
-        {
-            try
-            {
-                if (copyResult == 0 && m_Bitmap != null)
-                {
-                    using (var byteBufferClass = new AndroidJavaClass("java.nio.ByteBuffer"))
-                    {
-                        int byteCount = TexWidth * TexHeight * 4;
-                        var buf = byteBufferClass.CallStatic<AndroidJavaObject>("allocate", byteCount);
-                        m_Bitmap.Call("copyPixelsToBuffer", buf);
-                        var arr = buf.Call<byte[]>("array");
-                        if (arr != null && arr.Length == byteCount)
-                        {
-                            m_PixelBuffer = arr;
-                            m_FrameReady = true;
-                        }
-                    }
-                }
-            }
-            catch { }
-            finally
-            {
-                m_CopyInFlight = false;
-            }
-        }
-
-        class PixelCopyListenerProxy : AndroidJavaProxy
-        {
-            readonly BrowserDemo m_Owner;
-            public PixelCopyListenerProxy(BrowserDemo owner)
-                : base("android.view.PixelCopy$OnPixelCopyFinishedListener")
-            {
-                m_Owner = owner;
-            }
-            public void onPixelCopyFinished(int copyResult) => m_Owner?.OnPixelCopyComplete(copyResult);
-        }
-
         class VoiceListenerProxy : AndroidJavaProxy
         {
             readonly BrowserDemo m_Owner;
