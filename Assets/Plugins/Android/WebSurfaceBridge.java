@@ -89,7 +89,7 @@ public class WebSurfaceBridge {
 
     private void configureWebView(WebView wv) {
         wv.setBackgroundColor(0xFF10141C);
-        wv.setInitialScale(100);
+        wv.setInitialScale(85);
         WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
