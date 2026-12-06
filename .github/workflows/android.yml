@@ -33,6 +33,7 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: 6000.6.11f1
+          projectPath: .
           customImage: unityci/editor:ubuntu-6000.6.11f1-android-4
           targetPlatform: Android
           androidExportType: androidPackage
