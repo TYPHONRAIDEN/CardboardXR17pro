@@ -38,6 +38,7 @@ jobs:
           targetPlatform: Android
           androidExportType: androidPackage
           buildName: CardboardXR
+          buildMethod: ProjectBootstrap.CiAndroidBuild.BuildApk
 
 
       - name: Upload APK Artifact
