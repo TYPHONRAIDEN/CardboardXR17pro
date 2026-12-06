@@ -102,8 +102,14 @@ public class WebSurfaceBridge {
                 currentUrl = url;
                 return false;
             }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (url != null && !url.isEmpty()) {
+                    currentUrl = url;
+                }
+            }
         });
-    }
 
     public void toggleCinemaMode() {
         activity.runOnUiThread(new Runnable() {
@@ -320,7 +326,7 @@ public class WebSurfaceBridge {
     }
 
     public String getCurrentUrl() {
-        return (webView != null && webView.getUrl() != null) ? webView.getUrl() : currentUrl;
+        return currentUrl;
     }
     
     public void destroy() {
