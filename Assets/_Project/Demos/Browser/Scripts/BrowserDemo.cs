@@ -28,6 +28,7 @@ namespace CardboardXR.Demos.Browser
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_Bridge;
         AndroidJavaObject m_Activity;
+        float m_NextCaptureTime;
 #endif
 
         public override void OnDemoEnter(CoreServices core)
@@ -404,7 +405,23 @@ namespace CardboardXR.Demos.Browser
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (m_Bridge != null)
-                m_Bridge.Call("updateTexture");
+            {
+                if (m_Bridge.Call<bool>("hasNewFrame"))
+                {
+                    byte[] bytes = m_Bridge.Call<byte[]>("consumeFrame");
+                    if (bytes != null && bytes.Length == TexWidth * TexHeight * 4 && m_WebTexture != null)
+                    {
+                        m_WebTexture.LoadRawTextureData(bytes);
+                        m_WebTexture.Apply(false);
+                    }
+                }
+
+                if (Time.unscaledTime >= m_NextCaptureTime)
+                {
+                    m_NextCaptureTime = Time.unscaledTime + (1f / 20f);
+                    m_Bridge.Call("requestFrame");
+                }
+            }
 #endif
         }
 
@@ -418,14 +435,9 @@ namespace CardboardXR.Demos.Browser
                     m_Activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
                 }
 
-                int texId = (int)m_WebTexture.GetNativeTexturePtr();
-                m_WebTexture = Texture2D.CreateExternalTexture(TexWidth, TexHeight, TextureFormat.RGBA32, false, false, (IntPtr)texId);
-                m_ScreenImage.texture = m_WebTexture;
-
                 m_Bridge = new AndroidJavaObject(
                     "com.cardboardxr.browser.WebSurfaceBridge",
                     m_Activity,
-                    texId,
                     TexWidth,
                     TexHeight,
                     url);
