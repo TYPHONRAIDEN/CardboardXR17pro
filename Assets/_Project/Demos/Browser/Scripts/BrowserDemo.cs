@@ -12,8 +12,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 640;
-        const int TexHeight = 360;
+        const int TexWidth = 1280;
+        const int TexHeight = 720;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
@@ -70,9 +70,9 @@ namespace CardboardXR.Demos.Browser
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvasGo.AddComponent<GazeCanvas>();
-
+            
             var rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1320f, 900f);
+            rt.sizeDelta = new Vector2(1320f, 890f);
             canvasGo.transform.localScale = Vector3.one * 0.0012f;
 
             var bg = canvasGo.AddComponent<Image>();
@@ -81,8 +81,8 @@ namespace CardboardXR.Demos.Browser
             var screenGo = new GameObject("WebScreen");
             screenGo.transform.SetParent(canvasGo.transform, false);
             var screenRt = screenGo.AddComponent<RectTransform>();
-            screenRt.anchoredPosition = new Vector2(0f, -45f);
-            screenRt.sizeDelta = new Vector2(1280f, 720f);
+            screenRt.anchoredPosition = new Vector2(0f, -48f);
+            screenRt.sizeDelta = new Vector2(1300f, 780f);
 
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
             m_ScreenImage = screenGo.AddComponent<RawImage>();
@@ -102,6 +102,7 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
             CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
+            CreateButton(canvasGo.transform, "Cinema", 102f, 392f, 92f, 84f, () => ToggleCinema());
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
@@ -111,8 +112,8 @@ namespace CardboardXR.Demos.Browser
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(80f, 392f);
-            urlRt.sizeDelta = new Vector2(145f, 80f);
+            urlRt.anchoredPosition = new Vector2(8f, 392f);
+            urlRt.sizeDelta = new Vector2(92f, 80f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             m_UrlLabel.fontSize = 15;
@@ -162,6 +163,13 @@ namespace CardboardXR.Demos.Browser
                 return;
             m_WindowScale = Mathf.Clamp(m_WindowScale + delta, 0.5f, 2.2f);
             m_WindowRoot.localScale = Vector3.one * m_WindowScale;
+        }
+        
+        void ToggleCinema()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            m_Bridge?.Call("toggleCinemaMode");
+#endif
         }
 
         void TogglePassthroughAspect()
