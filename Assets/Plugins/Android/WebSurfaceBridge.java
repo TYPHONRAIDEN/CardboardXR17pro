@@ -319,6 +319,10 @@ public class WebSurfaceBridge {
         }
     }
 
+    public String getCurrentUrl() {
+        return (webView != null && webView.getUrl() != null) ? webView.getUrl() : currentUrl;
+    }
+    
     public void destroy() {
         activity.runOnUiThread(new Runnable() {
             @Override
