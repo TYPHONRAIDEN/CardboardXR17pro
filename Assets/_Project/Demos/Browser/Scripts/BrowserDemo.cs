@@ -15,8 +15,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 960;
-        const int TexHeight = 540;
+        const int TexWidth = 1280;
+        const int TexHeight = 720;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
