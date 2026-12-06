@@ -24,7 +24,7 @@ jobs:
           key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
             Library-Android-
-
+      
       - name: Build Unity Android APK
         uses: game-ci/unity-builder@v4
         env:
@@ -33,9 +33,11 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: 6000.6.11f1
+          customImage: unityci/editor:ubuntu-6000.6.11f1-android-4
           targetPlatform: Android
           androidExportType: androidPackage
           buildName: CardboardXR
+
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
