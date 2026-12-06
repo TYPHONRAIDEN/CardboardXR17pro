@@ -214,8 +214,9 @@ namespace CardboardXR.Stereo
             // Screen UV maps to NDC as 2uv - 1, which ARCore's projection maps to camera space at unit
             // distance as (ndc + p02) / p00 across and (ndc + p12) / p11 up.
             var projection = args.projectionMatrix.Value;
-            float lensBoost = FillLensView ? 1.45f : 1f;
-            m_FrustumSize = new Vector2(2f * size.x * lensBoost / projection.m00, 2f * size.y * lensBoost / projection.m11);
+            float boostX = FillLensView ? 1.4f : 1f;
+            float boostY = FillLensView ? 2.3f : 1f;
+            m_FrustumSize = new Vector2(2f * size.x * boostX / projection.m00, 2f * size.y * boostY / projection.m11);
             m_FrustumCenter = new Vector2(
                 (min.x + max.x - 1f + projection.m02) / projection.m00,
                 (min.y + max.y - 1f + projection.m12) / projection.m11);
