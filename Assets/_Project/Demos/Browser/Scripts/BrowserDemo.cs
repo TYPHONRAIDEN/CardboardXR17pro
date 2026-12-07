@@ -420,24 +420,8 @@ namespace CardboardXR.Demos.Browser
         void InitWebView()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            m_WebTexture = Texture2D.CreateExternalTexture(
-                TexWidth,
-                TexHeight,
-                TextureFormat.RGBA32,
-                false,
-                false,
-                IntPtr.Zero
-            );
-            Shader oesShader = Resources.Load<Shader>("AndroidExternalOES");
-            if (oesShader == null)
-                oesShader = Shader.Find("Unlit/AndroidExternalOES");
-
-            if (oesShader != null)
-            {
-                var mat = new Material(oesShader);
-                mat.mainTexture = m_WebTexture;
-                m_ScreenImage.material = mat;
-            }
+            m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
+            m_ScreenImage.material = null;
             m_ScreenImage.texture = m_WebTexture;
             m_ScreenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
 
