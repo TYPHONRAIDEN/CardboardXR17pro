@@ -2,57 +2,85 @@ package com.cardboardxr.browser;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.Bitmap;
-import android.graphics.Rect;
-import android.os.Handler;
-import android.os.Looper;
+import android.content.Context;
+import android.graphics.SurfaceTexture;
+import android.media.AudioManager;
 import android.os.SystemClock;
-import android.util.DisplayMetrics;
-import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.PixelCopy;
-import android.view.View;
+import android.view.Surface;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.FrameLayout;
-
-import java.nio.ByteBuffer;
 
 public class WebSurfaceBridge {
     private final Activity activity;
     private final int width;
     private final int height;
-    private final Handler handler;
-    private final Bitmap bitmap;
-    private WebView webView;
     private Dialog dialog;
-    private FrameLayout cinemaRoot;
-    private WebView leftEyeWeb;
-    private WebView rightEyeWeb;
-    private boolean cinemaActive = false;
-    private String currentUrl;
-    private volatile byte[] latestBytes;
-    private volatile boolean frameReady = false;
-    private volatile boolean copyInFlight = false;
+    private SurfaceWebView webView;
+    private SurfaceTexture surfaceTexture;
+    private Surface surface;
+    private volatile boolean frameAvailable = false;
+    private volatile String currentUrl;
 
-    public WebSurfaceBridge(Activity activity, int width, int height, final String initialUrl) {
+    private class SurfaceWebView extends WebView {
+        public SurfaceWebView(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            if (surface != null && surface.isValid()) {
+                try {
+                    android.graphics.Canvas surfaceCanvas = surface.lockHardwareCanvas();
+                    if (surfaceCanvas != null) {
+                        surfaceCanvas.save();
+                        surfaceCanvas.scale(
+                            (float) width / Math.max(1, getWidth()),
+                            (float) height / Math.max(1, getHeight())
+                        );
+                        super.onDraw(surfaceCanvas);
+                        surfaceCanvas.restore();
+                        surface.unlockCanvasAndPost(surfaceCanvas);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            super.onDraw(canvas);
+        }
+    }
+
+    public WebSurfaceBridge(final Activity activity, final int width, final int height, final int unityTexId, final String initialUrl) {
         this.activity = activity;
         this.width = width;
         this.height = height;
         this.currentUrl = initialUrl;
-        this.handler = new Handler(Looper.getMainLooper());
-        this.bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
 
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    webView = new WebView(activity);
+                    AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) {
+                        am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                    }
+
+                    surfaceTexture = new SurfaceTexture(unityTexId);
+                    surfaceTexture.setDefaultBufferSize(width, height);
+                    surfaceTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
+                        @Override
+                        public void onFrameAvailable(SurfaceTexture st) {
+                            frameAvailable = true;
+                        }
+                    });
+                    surface = new Surface(surfaceTexture);
+
+                    webView = new SurfaceWebView(activity);
                     configureWebView(webView);
 
                     dialog = new Dialog(activity);
@@ -75,11 +103,16 @@ public class WebSurfaceBridge {
                         dlgWin.setAttributes(attrs);
                     }
 
-                    dialog.setContentView(webView, new ViewGroup.LayoutParams(width, height));
+                    FrameLayout root = new FrameLayout(activity);
+                    root.addView(webView, new FrameLayout.LayoutParams(width, height));
+                    dialog.setContentView(root, new ViewGroup.LayoutParams(width, height));
                     dialog.show();
                     if (dlgWin != null) {
                         dlgWin.setLayout(width, height);
                     }
+
+                    webView.onResume();
+                    webView.resumeTimers();
                     webView.loadUrl(initialUrl);
                 } catch (Exception ignored) {
                 }
@@ -89,13 +122,16 @@ public class WebSurfaceBridge {
 
     private void configureWebView(WebView wv) {
         wv.setBackgroundColor(0xFF10141C);
-        wv.setInitialScale(85);
+        wv.setInitialScale(0);
         WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUseWideViewPort(false);
-        settings.setLoadWithOverviewMode(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+
         wv.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -108,233 +144,104 @@ public class WebSurfaceBridge {
                 if (url != null && !url.isEmpty()) {
                     currentUrl = url;
                 }
+                view.onResume();
             }
         });
+
+        wv.setWebChromeClient(new WebChromeClient());
     }
-    public void toggleCinemaMode() {
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (cinemaActive) {
-                    closeCinemaInternal();
-                } else {
-                    openCinemaInternal();
-                }
+
+    public boolean updateSurfaceTexture() {
+        if (frameAvailable && surfaceTexture != null) {
+            frameAvailable = false;
+            try {
+                surfaceTexture.updateTexImage();
+                return true;
+            } catch (Exception ignored) {
             }
-        });
-    }
-
-    private void openCinemaInternal() {
-        if (cinemaActive) return;
-        cinemaActive = true;
-        String urlToPlay = (webView != null && webView.getUrl() != null) ? webView.getUrl() : currentUrl;
-
-        DisplayMetrics dm = new DisplayMetrics();
-        activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int screenW = Math.max(dm.widthPixels, dm.heightPixels);
-        int screenH = Math.min(dm.widthPixels, dm.heightPixels);
-
-        int eyeW = screenW / 2;
-        int paneW = (int) (eyeW * 0.72f);
-        int paneH = (int) (paneW * 9f / 16f);
-        int topMargin = (screenH - paneH) / 2;
-        int leftMargin = (eyeW - paneW) / 2;
-
-        cinemaRoot = new FrameLayout(activity);
-        cinemaRoot.setBackgroundColor(0xCC000000);
-
-        leftEyeWeb = new WebView(activity);
-        configureWebView(leftEyeWeb);
-        FrameLayout.LayoutParams lpLeft = new FrameLayout.LayoutParams(paneW, paneH);
-        lpLeft.leftMargin = leftMargin;
-        lpLeft.topMargin = topMargin;
-        cinemaRoot.addView(leftEyeWeb, lpLeft);
-
-        rightEyeWeb = new WebView(activity);
-        configureWebView(rightEyeWeb);
-        rightEyeWeb.getSettings().setMediaPlaybackRequiresUserGesture(false);
-        FrameLayout.LayoutParams lpRight = new FrameLayout.LayoutParams(paneW, paneH);
-        lpRight.leftMargin = eyeW + leftMargin;
-        lpRight.topMargin = topMargin;
-        cinemaRoot.addView(rightEyeWeb, lpRight);
-
-        Button exitBtn = new Button(activity);
-        exitBtn.setText("Exit Cinema");
-        exitBtn.setTextColor(0xFFFFFFFF);
-        exitBtn.setBackgroundColor(0xCC2563EB);
-        FrameLayout.LayoutParams btnLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP | Gravity.CENTER_HORIZONTAL
-        );
-        btnLp.topMargin = 24;
-        exitBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                closeCinemaInternal();
-            }
-        });
-        cinemaRoot.addView(exitBtn, btnLp);
-
-        activity.addContentView(cinemaRoot, new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-
-        leftEyeWeb.loadUrl(urlToPlay);
-        rightEyeWeb.loadUrl(urlToPlay);
-    }
-
-    private void closeCinemaInternal() {
-        cinemaActive = false;
-        if (cinemaRoot != null) {
-            ViewGroup parent = (ViewGroup) cinemaRoot.getParent();
-            if (parent != null) parent.removeView(cinemaRoot);
-            cinemaRoot = null;
         }
-        if (leftEyeWeb != null) {
-            leftEyeWeb.destroy();
-            leftEyeWeb = null;
+        if (webView != null) {
+            webView.postInvalidate();
         }
-        if (rightEyeWeb != null) {
-            rightEyeWeb.destroy();
-            rightEyeWeb = null;
-        }
-    }
-    public void requestFrame() {
-        if (cinemaActive || copyInFlight || dialog == null || webView == null) return;
-        copyInFlight = true;
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Window dlgWin = dialog.getWindow();
-                    if (dlgWin == null) {
-                        copyInFlight = false;
-                        return;
-                    }
-                    Rect srcRect = new Rect(0, 0, width, height);
-                    PixelCopy.request(dlgWin, srcRect, bitmap, new PixelCopy.OnPixelCopyFinishedListener() {
-                        @Override
-                        public void onPixelCopyFinished(int copyResult) {
-                            try {
-                                if (copyResult == PixelCopy.SUCCESS) {
-                                    ByteBuffer buf = ByteBuffer.allocate(width * height * 4);
-                                    bitmap.copyPixelsToBuffer(buf);
-                                    latestBytes = buf.array();
-                                    frameReady = true;
-                                }
-                            } catch (Exception ignored) {
-                            } finally {
-                                copyInFlight = false;
-                            }
-                        }
-                    }, handler);
-                } catch (Exception ignored) {
-                    copyInFlight = false;
-                }
-            }
-        });
-    }
-
-    public boolean hasNewFrame() {
-        return frameReady;
-    }
-
-    public byte[] consumeFrame() {
-        frameReady = false;
-        return latestBytes;
+        return false;
     }
 
     public void loadUrl(final String url) {
         currentUrl = url;
-        if (webView != null) {
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null) {
+                    webView.onResume();
                     webView.loadUrl(url);
-                    if (leftEyeWeb != null) leftEyeWeb.loadUrl(url);
-                    if (rightEyeWeb != null) rightEyeWeb.loadUrl(url);
                 }
-            });
-        }
+            }
+        });
     }
 
     public void goBack() {
-        if (webView != null) {
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    if (webView.canGoBack()) webView.goBack();
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
                 }
-            });
-        }
+            }
+        });
     }
 
     public void goForward() {
-        if (webView != null) {
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    if (webView.canGoForward()) webView.goForward();
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null && webView.canGoForward()) {
+                    webView.goForward();
                 }
-            });
-        }
+            }
+        });
     }
 
-    public void sendClick(final float x, final float y) {
-        if (webView != null) {
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    long now = SystemClock.uptimeMillis();
-                    MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
-                    MotionEvent up = MotionEvent.obtain(now, now + 40, MotionEvent.ACTION_UP, x, y, 0);
-                    webView.dispatchTouchEvent(down);
-                    webView.dispatchTouchEvent(up);
-                    down.recycle();
-                    up.recycle();
+    public void scrollBy(final int dx, final int dy) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null) {
+                    webView.scrollBy(dx, dy);
                 }
-            });
-        }
+            }
+        });
     }
 
-    public void sendSwipe(final int dir) {
-        if (webView != null) {
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    long now = SystemClock.uptimeMillis();
-                    float cx = width * 0.5f;
-                    float startY = height * 0.55f;
-                    float endY = startY + (dir * 200f);
-                    MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, startY, 0);
-                    webView.dispatchTouchEvent(down);
-                    down.recycle();
-                    for (int i = 1; i <= 4; i++) {
-                        float y = startY + (endY - startY) * (i / 4f);
-                        MotionEvent move = MotionEvent.obtain(now, now + i * 15, MotionEvent.ACTION_MOVE, cx, y, 0);
-                        webView.dispatchTouchEvent(move);
-                        move.recycle();
-                    }
-                    MotionEvent up = MotionEvent.obtain(now, now + 75, MotionEvent.ACTION_UP, cx, endY, 0);
-                    webView.dispatchTouchEvent(up);
-                    up.recycle();
-                }
-            });
-        }
+    public void sendClick(final float normX, final float normY) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView == null) return;
+                webView.onResume();
+                int w = webView.getWidth() > 0 ? webView.getWidth() : width;
+                int h = webView.getHeight() > 0 ? webView.getHeight() : height;
+                float cx = Math.max(0f, Math.min(w - 1f, normX * w));
+                float cy = Math.max(0f, Math.min(h - 1f, normY * h));
+                long now = SystemClock.uptimeMillis();
+                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, cy, 0);
+                MotionEvent up = MotionEvent.obtain(now, now + 45, MotionEvent.ACTION_UP, cx, cy, 0);
+                webView.dispatchTouchEvent(down);
+                webView.dispatchTouchEvent(up);
+                down.recycle();
+                up.recycle();
+            }
+        });
     }
 
     public String getCurrentUrl() {
         return currentUrl;
     }
-    
+
     public void destroy() {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    closeCinemaInternal();
                     if (dialog != null) {
                         dialog.dismiss();
                         dialog = null;
@@ -342,6 +249,14 @@ public class WebSurfaceBridge {
                     if (webView != null) {
                         webView.destroy();
                         webView = null;
+                    }
+                    if (surface != null) {
+                        surface.release();
+                        surface = null;
+                    }
+                    if (surfaceTexture != null) {
+                        surfaceTexture.release();
+                        surfaceTexture = null;
                     }
                 } catch (Exception ignored) {
                 }
