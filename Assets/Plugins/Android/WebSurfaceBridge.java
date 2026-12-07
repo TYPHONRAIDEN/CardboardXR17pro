@@ -3,8 +3,11 @@ package com.cardboardxr.browser;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.SurfaceTexture;
 import android.media.AudioManager;
+import android.opengl.GLES11Ext;
+import android.opengl.GLES20;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -17,10 +20,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
 public class WebSurfaceBridge {
     private final Activity activity;
     private final int width;
     private final int height;
+    private final int unityTexId;
     private Dialog dialog;
     private SurfaceWebView webView;
     private SurfaceTexture surfaceTexture;
@@ -28,25 +36,49 @@ public class WebSurfaceBridge {
     private volatile boolean frameAvailable = false;
     private volatile String currentUrl;
 
+    private int oesTexId = 0;
+    private int fboId = 0;
+    private int glProgram = 0;
+    private FloatBuffer quadBuffer;
+    private boolean glReady = false;
+
+    private static final String VS_SRC =
+        "attribute vec2 aPos;\n" +
+        "attribute vec2 aUv;\n" +
+        "varying vec2 vUv;\n" +
+        "void main() {\n" +
+        "  vUv = aUv;\n" +
+        "  gl_Position = vec4(aPos, 0.0, 1.0);\n" +
+        "}\n";
+
+    private static final String FS_SRC =
+        "#extension GL_OES_EGL_image_external : require\n" +
+        "precision mediump float;\n" +
+        "uniform samplerExternalOES uTex;\n" +
+        "varying vec2 vUv;\n" +
+        "void main() {\n" +
+        "  gl_FragColor = texture2D(uTex, vUv);\n" +
+        "}\n";
+
     private class SurfaceWebView extends WebView {
         public SurfaceWebView(Context context) {
             super(context);
         }
 
         @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
+        protected void onDraw(Canvas canvas) {
             if (surface != null && surface.isValid()) {
                 try {
-                    android.graphics.Canvas surfaceCanvas = surface.lockHardwareCanvas();
-                    if (surfaceCanvas != null) {
-                        surfaceCanvas.save();
-                        surfaceCanvas.scale(
+                    Canvas sc = surface.lockHardwareCanvas();
+                    if (sc != null) {
+                        sc.save();
+                        sc.scale(
                             (float) width / Math.max(1, getWidth()),
                             (float) height / Math.max(1, getHeight())
                         );
-                        super.onDraw(surfaceCanvas);
-                        surfaceCanvas.restore();
-                        surface.unlockCanvasAndPost(surfaceCanvas);
+                        super.onDraw(sc);
+                        sc.restore();
+                        surface.unlockCanvasAndPost(sc);
                     }
                 } catch (Exception ignored) {
                 }
@@ -59,7 +91,10 @@ public class WebSurfaceBridge {
         this.activity = activity;
         this.width = width;
         this.height = height;
+        this.unityTexId = unityTexId;
         this.currentUrl = initialUrl;
+
+        initGlOnUnityThread();
 
         activity.runOnUiThread(new Runnable() {
             @Override
@@ -70,7 +105,7 @@ public class WebSurfaceBridge {
                         am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
                     }
 
-                    surfaceTexture = new SurfaceTexture(unityTexId);
+                    surfaceTexture = new SurfaceTexture(oesTexId);
                     surfaceTexture.setDefaultBufferSize(width, height);
                     surfaceTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
                         @Override
@@ -119,6 +154,44 @@ public class WebSurfaceBridge {
             }
         });
     }
+    private void initGlOnUnityThread() {
+        int[] tex = new int[1];
+        GLES20.glGenTextures(1, tex, 0);
+        oesTexId = tex[0];
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+
+        int[] fbo = new int[1];
+        GLES20.glGenFramebuffers(1, fbo, 0);
+        fboId = fbo[0];
+
+        int vs = compileShader(GLES20.GL_VERTEX_SHADER, VS_SRC);
+        int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, FS_SRC);
+        glProgram = GLES20.glCreateProgram();
+        GLES20.glAttachShader(glProgram, vs);
+        GLES20.glAttachShader(glProgram, fs);
+        GLES20.glLinkProgram(glProgram);
+
+        float[] quad = {
+            -1f, -1f, 0f, 1f,
+             1f, -1f, 1f, 1f,
+            -1f,  1f, 0f, 0f,
+             1f,  1f, 1f, 0f
+        };
+        quadBuffer = ByteBuffer.allocateDirect(quad.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        quadBuffer.put(quad).position(0);
+        glReady = true;
+    }
+
+    private static int compileShader(int type, String src) {
+        int s = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        return s;
+    }
 
     private void configureWebView(WebView wv) {
         wv.setBackgroundColor(0xFF10141C);
@@ -152,10 +225,55 @@ public class WebSurfaceBridge {
     }
 
     public boolean updateSurfaceTexture() {
-        if (frameAvailable && surfaceTexture != null) {
+        if (!glReady || surfaceTexture == null) return false;
+
+        if (frameAvailable) {
             frameAvailable = false;
             try {
                 surfaceTexture.updateTexImage();
+
+                int[] prevFbo = new int[1];
+                int[] prevVp = new int[4];
+                int[] prevProg = new int[1];
+                GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0);
+                GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevVp, 0);
+                GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, prevProg, 0);
+
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId);
+                GLES20.glFramebufferTexture2D(
+                    GLES20.GL_FRAMEBUFFER,
+                    GLES20.GL_COLOR_ATTACHMENT0,
+                    GLES20.GL_TEXTURE_2D,
+                    unityTexId,
+                    0
+                );
+
+                GLES20.glViewport(0, 0, width, height);
+                GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+                GLES20.glDisable(GLES20.GL_CULL_FACE);
+                GLES20.glUseProgram(glProgram);
+
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId);
+                int uTexLoc = GLES20.glGetUniformLocation(glProgram, "uTex");
+                GLES20.glUniform1i(uTexLoc, 0);
+
+                int aPos = GLES20.glGetAttribLocation(glProgram, "aPos");
+                int aUv = GLES20.glGetAttribLocation(glProgram, "aUv");
+                quadBuffer.position(0);
+                GLES20.glEnableVertexAttribArray(aPos);
+                GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quadBuffer);
+                quadBuffer.position(2);
+                GLES20.glEnableVertexAttribArray(aUv);
+                GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 16, quadBuffer);
+
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+
+                GLES20.glDisableVertexAttribArray(aPos);
+                GLES20.glDisableVertexAttribArray(aUv);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, prevFbo[0]);
+                GLES20.glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+                GLES20.glUseProgram(prevProg[0]);
                 return true;
             } catch (Exception ignored) {
             }
