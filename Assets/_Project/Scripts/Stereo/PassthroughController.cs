@@ -46,7 +46,7 @@ namespace CardboardXR.Stereo
         [Tooltip("How far in front of the camera the image is shown without a focus. It's one flat image, so everything in it appears at this depth.")]
         [SerializeField] float m_Distance = 2f;
         [Tooltip("Height of the passthrough texture in pixels; its width follows the camera image's shape.")]
-        [SerializeField] int m_TextureHeight = 720;
+        [SerializeField] int m_TextureHeight = 480;
 
         ARCameraManager m_CameraManager;
         TrackedPoseDriver m_PoseDriver;
@@ -285,7 +285,7 @@ namespace CardboardXR.Stereo
             // write SV_Depth. Metal drops the draw when the target has no depth to write to, which
             // left the texture on the clear colour; GLES on Android tolerated it, so this only ever
             // showed up on the iPhone, as a black passthrough image with nothing logged.
-            m_Texture = new RenderTexture(width, height, 24) { name = "Passthrough" };
+            m_Texture = new RenderTexture(width, height, 16) { name = "Passthrough" };
             m_Screen.material.mainTexture = m_Texture;
         }
 
