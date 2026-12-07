@@ -428,7 +428,10 @@ namespace CardboardXR.Demos.Browser
                 false,
                 IntPtr.Zero
             );
-            Shader oesShader = Shader.Find("Unlit/AndroidExternalOES");
+            Shader oesShader = Resources.Load<Shader>("AndroidExternalOES");
+            if (oesShader == null)
+                oesShader = Shader.Find("Unlit/AndroidExternalOES");
+
             if (oesShader != null)
             {
                 var mat = new Material(oesShader);
