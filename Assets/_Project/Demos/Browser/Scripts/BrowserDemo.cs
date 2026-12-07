@@ -15,8 +15,8 @@ namespace CardboardXR.Demos.Browser
 {
     public class BrowserDemo : Demo
     {
-        const int TexWidth = 960;
-        const int TexHeight = 540;
+        const int TexWidth = 854;
+        const int TexHeight = 480;
 
         Transform m_WindowRoot;
         RawImage m_ScreenImage;
@@ -103,7 +103,8 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "YouTube", -372f, 392f, 108f, 84f, () => LoadUrl("https://youtube.com"));
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
-            CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
+            CreateButton(canvasGo.transform, "Mic", -92f, 392f, 64f, 84f, () => StartVoiceSearch());
+            CreateButton(canvasGo.transform, "Watch", -16f, 392f, 78f, 84f, () => m_Bridge?.Call("toggleVideoOverlay"));
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
@@ -113,8 +114,8 @@ namespace CardboardXR.Demos.Browser
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(56f, 392f);
-            urlRt.sizeDelta = new Vector2(180f, 80f);
+            urlRt.anchoredPosition = new Vector2(92f, 392f);
+            urlRt.sizeDelta = new Vector2(125f, 80f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             m_UrlLabel.fontSize = 15;
@@ -406,7 +407,20 @@ namespace CardboardXR.Demos.Browser
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (m_Bridge != null)
             {
-                m_Bridge.Call<bool>("updateSurfaceTexture");
+                if (m_Bridge.Call<bool>("hasNewFrame"))
+                {
+                    byte[] raw = m_Bridge.Call<byte[]>("consumeFrame");
+                    if (raw != null && raw.Length == TexWidth * TexHeight * 4)
+                    {
+                        m_WebTexture.LoadRawTextureData(raw);
+                        m_WebTexture.Apply(false);
+                    }
+                }
+                if (Time.unscaledTime >= m_NextCopyTime)
+                {
+                    m_NextCopyTime = Time.unscaledTime + 0.066f;
+                    m_Bridge.Call("requestFrame");
+                }
                 string latest = m_Bridge.Call<string>("getCurrentUrl");
                 if (!string.IsNullOrEmpty(latest) && latest != m_CurrentUrl && m_UrlLabel != null)
                 {
@@ -423,18 +437,16 @@ namespace CardboardXR.Demos.Browser
             m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
             m_ScreenImage.material = null;
             m_ScreenImage.texture = m_WebTexture;
-            m_ScreenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+            m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
 
             using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
             using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
             {
-                int texId = (int)m_WebTexture.GetNativeTexturePtr();
                 m_Bridge = new AndroidJavaObject(
                     "com.cardboardxr.browser.WebSurfaceBridge",
                     activity,
                     TexWidth,
                     TexHeight,
-                    texId,
                     m_CurrentUrl
                 );
             }
