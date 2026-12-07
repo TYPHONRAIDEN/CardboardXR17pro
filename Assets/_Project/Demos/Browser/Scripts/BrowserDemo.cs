@@ -90,13 +90,8 @@ namespace CardboardXR.Demos.Browser
             var screenRt = screenGo.AddComponent<RectTransform>();
             screenRt.anchoredPosition = new Vector2(0f, -48f);
             screenRt.sizeDelta = new Vector2(1300f, 732f);
-
-            m_WebTexture = new Texture2D(TexWidth, TexHeight, TextureFormat.RGBA32, false);
             m_ScreenImage = screenGo.AddComponent<RawImage>();
-            m_ScreenImage.texture = m_WebTexture;
-            m_ScreenImage.color = Color.white;
-            m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
-
+            
             var trigger = screenGo.AddComponent<EventTrigger>();
             var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
             entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
@@ -109,7 +104,6 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
             CreateButton(canvasGo.transform, "Mic", -80f, 392f, 68f, 84f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "Play 3D", 102f, 392f, 92f, 84f, () => TogglePlay3D());
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
@@ -119,8 +113,8 @@ namespace CardboardXR.Demos.Browser
             var urlGo = new GameObject("UrlText");
             urlGo.transform.SetParent(canvasGo.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(8f, 392f);
-            urlRt.sizeDelta = new Vector2(92f, 80f);
+            urlRt.anchoredPosition = new Vector2(56f, 392f);
+            urlRt.sizeDelta = new Vector2(180f, 80f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             m_UrlLabel.fontSize = 15;
@@ -171,169 +165,6 @@ namespace CardboardXR.Demos.Browser
             m_WindowScale = Mathf.Clamp(m_WindowScale + delta, 0.5f, 2.2f);
             m_WindowRoot.localScale = Vector3.one * m_WindowScale;
         }
-        
-        void TogglePlay3D()
-        {
-            if (m_IsPlaying3D)
-            {
-                StopPlay3D();
-                return;
-            }
-
-            string activeUrl = m_CurrentUrl;
-#if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge != null)
-            {
-                try { activeUrl = m_Bridge.Call<string>("getCurrentUrl"); } catch { }
-            }
-#endif
-            StartCoroutine(PlayYouTube3DCoroutine(activeUrl));
-        }
-
-        void StopPlay3D()
-        {
-            m_IsPlaying3D = false;
-            if (m_VideoPlayer != null)
-                m_VideoPlayer.Stop();
-            if (m_ScreenImage != null && m_WebTexture != null)
-                m_ScreenImage.texture = m_WebTexture;
-            if (m_UrlLabel != null)
-                m_UrlLabel.text = m_CurrentUrl.Replace("https://", "").Replace("www.", "");
-        }
-
-        IEnumerator PlayYouTube3DCoroutine(string pageUrl)
-        {
-            if (m_UrlLabel != null)
-                m_UrlLabel.text = "Loading 3D video...";
-
-            if (pageUrl.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ||
-                pageUrl.Contains(".m3u8"))
-            {
-                StartNativeVideo(pageUrl);
-                yield break;
-            }
-
-            string videoId = ExtractYouTubeId(pageUrl);
-            if (string.IsNullOrEmpty(videoId))
-            {
-                if (m_UrlLabel != null)
-                    m_UrlLabel.text = "Open a video first";
-                yield break;
-            }
-
-            string[] pipedMirrors =
-            {
-                "https://pipedapi." + "kavin.rocks/streams/" + videoId,
-                "https://pipedapi." + "adminforge.de/streams/" + videoId,
-                "https://api.piped." + "private.coffee/streams/" + videoId
-            };
-
-            string streamUrl = null;
-            foreach (string api in pipedMirrors)
-            {
-                using (var req = UnityWebRequest.Get(api))
-                {
-                    req.timeout = 8;
-                    yield return req.SendWebRequest();
-                    if (req.result == UnityWebRequest.Result.Success)
-                    {
-                        streamUrl = ParseStreamUrlFromJson(req.downloadHandler.text);
-                        if (!string.IsNullOrEmpty(streamUrl))
-                            break;
-                    }
-                }
-            }
-
-            if (string.IsNullOrEmpty(streamUrl))
-            {
-                if (m_UrlLabel != null)
-                    m_UrlLabel.text = "Stream unavailable";
-                yield break;
-            }
-
-            StartNativeVideo(streamUrl);
-        }
-
-        void StartNativeVideo(string streamUrl)
-        {
-            if (m_VideoRT == null)
-            {
-                m_VideoRT = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32);
-                m_VideoRT.Create();
-            }
-
-            if (m_VideoPlayer == null)
-            {
-                m_VideoPlayer = gameObject.AddComponent<VideoPlayer>();
-                m_VideoPlayer.playOnAwake = false;
-                m_VideoPlayer.renderMode = VideoRenderMode.RenderTexture;
-                m_VideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
-                m_VideoPlayer.isLooping = false;
-            }
-
-            m_VideoPlayer.targetTexture = m_VideoRT;
-            m_VideoPlayer.source = VideoSource.Url;
-            m_VideoPlayer.url = streamUrl;
-            m_VideoPlayer.Prepare();
-            m_VideoPlayer.prepareCompleted += OnVideoPrepared;
-        }
-
-        void OnVideoPrepared(VideoPlayer vp)
-        {
-            vp.prepareCompleted -= OnVideoPrepared;
-            m_IsPlaying3D = true;
-            if (m_ScreenImage != null)
-                m_ScreenImage.texture = m_VideoRT;
-            if (m_UrlLabel != null)
-                m_UrlLabel.text = "3D Playing (tap Play 3D to exit)";
-            vp.Play();
-        }
-
-        static string ExtractYouTubeId(string url)
-        {
-            if (string.IsNullOrEmpty(url)) return null;
-            int vIdx = url.IndexOf("v=", StringComparison.Ordinal);
-            if (vIdx >= 0)
-            {
-                string sub = url.Substring(vIdx + 2);
-                int amp = sub.IndexOf('&');
-                return amp >= 0 ? sub.Substring(0, amp) : sub;
-            }
-            int shortIdx = url.IndexOf("youtu.be/", StringComparison.Ordinal);
-            if (shortIdx >= 0)
-            {
-                string sub = url.Substring(shortIdx + 9);
-                int q = sub.IndexOfAny(new[] { '?', '&', '/' });
-                return q >= 0 ? sub.Substring(0, q) : sub;
-            }
-            return null;
-        }
-
-        static string ParseStreamUrlFromJson(string json)
-        {
-            if (string.IsNullOrEmpty(json)) return null;
-            int hlsIdx = json.IndexOf("\"hls\":\"", StringComparison.Ordinal);
-            if (hlsIdx >= 0)
-            {
-                int start = hlsIdx + 7;
-                int end = json.IndexOf('"', start);
-                if (end > start)
-                {
-                    string hls = json.Substring(start, end - start).Replace("\\/", "/");
-                    if (hls.StartsWith("http")) return hls;
-                }
-            }
-            int urlIdx = json.IndexOf("\"url\":\"https://", StringComparison.Ordinal);
-            if (urlIdx >= 0)
-            {
-                int start = urlIdx + 7;
-                int end = json.IndexOf('"', start);
-                if (end > start)
-                    return json.Substring(start, end - start).Replace("\\/", "/");
-            }
-            return null;
-        }
-
 
         void TogglePassthroughAspect()
         {
@@ -556,66 +387,69 @@ namespace CardboardXR.Demos.Browser
             txt.text = label;
         }
 
-        void OnScreenPointerClick(PointerEventData data)
+        void OnScreenPointerClick(PointerEventData eventData)
         {
-            if (m_ScreenImage == null)
+            var rt = m_ScreenImage.rectTransform;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
                 return;
 
-            var rt = m_ScreenImage.rectTransform;
-            Vector3 worldHit = data.pointerCurrentRaycast.worldPosition;
-            Vector2 localPt = rt.InverseTransformPoint(worldHit);
-            Rect r = rt.rect;
-            float u = Mathf.Clamp01((localPt.x - r.x) / r.width);
-            float v = Mathf.Clamp01(1f - ((localPt.y - r.y) / r.height));
-            int px = Mathf.RoundToInt(u * TexWidth);
-            int py = Mathf.RoundToInt(v * TexHeight);
-            SendTouchClick(px, py);
+            float nx = (local.x - rt.rect.x) / rt.rect.width;
+            float ny = 1f - ((local.y - rt.rect.y) / rt.rect.height);
+#if UNITY_ANDROID && !UNITY_EDITOR
+            m_Bridge?.Call("sendClick", nx, ny);
+#endif
         }
 
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge != null && !m_IsPlaying3D)
+            if (m_Bridge != null)
             {
-                if (m_Bridge.Call<bool>("hasNewFrame"))
+                m_Bridge.Call<bool>("updateSurfaceTexture");
+                string latest = m_Bridge.Call<string>("getCurrentUrl");
+                if (!string.IsNullOrEmpty(latest) && latest != m_CurrentUrl && m_UrlLabel != null)
                 {
-                    byte[] raw = m_Bridge.Call<byte[]>("consumeFrame");
-                    if (raw != null && raw.Length == TexWidth * TexHeight * 4)
-                    {
-                        m_WebTexture.LoadRawTextureData(raw);
-                        m_WebTexture.Apply(false);
-                    }
-                }
-                if (Time.unscaledTime >= m_NextCopyTime)
-                {
-                    m_NextCopyTime = Time.unscaledTime + 0.042f;
-                    m_Bridge.Call("requestFrame");
+                    m_CurrentUrl = latest;
+                    m_UrlLabel.text = m_CurrentUrl.Replace("https://", "").Replace("www.", "");
                 }
             }
 #endif
         }
 
-        void InitWebView(string url)
+        void InitWebView()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            try
+            m_WebTexture = Texture2D.CreateExternalTexture(
+                TexWidth,
+                TexHeight,
+                TextureFormat.RGBA32,
+                false,
+                false,
+                IntPtr.Zero
+            );
+            Shader oesShader = Shader.Find("Unlit/AndroidExternalOES");
+            if (oesShader != null)
             {
-                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                {
-                    m_Activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
-                }
+                var mat = new Material(oesShader);
+                mat.mainTexture = m_WebTexture;
+                m_ScreenImage.material = mat;
+            }
+            m_ScreenImage.texture = m_WebTexture;
+            m_ScreenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
 
+            using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+            {
+                int texId = (int)m_WebTexture.GetNativeTexturePtr();
                 m_Bridge = new AndroidJavaObject(
                     "com.cardboardxr.browser.WebSurfaceBridge",
-                    m_Activity,
+                    activity,
                     TexWidth,
                     TexHeight,
-                    url);
-            }
-            catch (Exception e)
-            {
-                if (m_UrlLabel != null)
-                    m_UrlLabel.text = "WV: " + e.GetType().Name;
+                    texId,
+                    m_CurrentUrl
+                );
             }
 #endif
         }
@@ -648,7 +482,7 @@ namespace CardboardXR.Demos.Browser
         void ScrollWeb(int direction)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            m_Bridge?.Call("sendSwipe", direction);
+            m_Bridge?.Call("scrollBy", 0, -direction * 220);
 #endif
         }
 
