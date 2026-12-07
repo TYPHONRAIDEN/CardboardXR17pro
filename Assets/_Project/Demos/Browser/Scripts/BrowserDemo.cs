@@ -104,7 +104,7 @@ namespace CardboardXR.Demos.Browser
             CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
             CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
             CreateButton(canvasGo.transform, "Mic", -92f, 392f, 64f, 84f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "Watch", -16f, 392f, 78f, 84f, () => toggleVideoOverlay());
+            CreateButton(canvasGo.transform, "Watch", -16f, 392f, 78f, 84f, () => ToggleVideoOverlay());
             CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
             CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
             CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
