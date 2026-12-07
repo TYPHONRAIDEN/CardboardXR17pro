@@ -43,7 +43,7 @@ namespace CardboardXR.Demos.Browser
             try
             {
                 BuildVisionProWindow();
-                InitWebView(m_CurrentUrl);
+                InitWebView();
             }
             catch (Exception e)
             {
