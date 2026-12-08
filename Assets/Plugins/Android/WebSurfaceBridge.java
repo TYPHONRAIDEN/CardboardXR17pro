@@ -52,7 +52,7 @@ public class WebSurfaceBridge {
 
                     webView = new WebView(activity);
                     webView.setBackgroundColor(0xFF10141C);
-                    webView.setInitialScale(0);
+                    webView.setInitialScale(65);
 
                     WebSettings settings = webView.getSettings();
                     settings.setJavaScriptEnabled(true);
@@ -94,20 +94,25 @@ public class WebSurfaceBridge {
         });
     }
 
-    public void requestFrame() {
-        if (overlayOpen) return;
+        public void requestFrame() {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 if (webView == null || bitmap == null || bitmapCanvas == null) return;
                 try {
-                    if (webView.getWidth() != width || webView.getHeight() != height) {
+                    int vw = webView.getWidth() > 0 ? webView.getWidth() : width;
+                    int vh = webView.getHeight() > 0 ? webView.getHeight() : height;
+                    if (vw != width || vh != height) {
                         int wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY);
                         int hSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY);
                         webView.measure(wSpec, hSpec);
                         webView.layout(0, 0, width, height);
+                        vw = webView.getWidth() > 0 ? webView.getWidth() : width;
+                        vh = webView.getHeight() > 0 ? webView.getHeight() : height;
                     }
+                    bitmap.eraseColor(0xFF10141C);
                     bitmapCanvas.save();
+                    bitmapCanvas.scale((float) width / vw, (float) height / vh);
                     bitmapCanvas.translate(-webView.getScrollX(), -webView.getScrollY());
                     webView.draw(bitmapCanvas);
                     bitmapCanvas.restore();
@@ -121,6 +126,7 @@ public class WebSurfaceBridge {
             }
         });
     }
+
 
     public boolean hasNewFrame() {
         return hasFrame;
@@ -255,6 +261,33 @@ public class WebSurfaceBridge {
         });
     }
 
+    private volatile String extractedVideoUrl = "";
+
+    public void queryActiveVideoStream() {
+        extractedVideoUrl = "";
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView == null) return;
+                webView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(!v)return '';var u=v.currentSrc||v.src||'';if(u&&!u.startsWith('blob:')){v.pause();return u;}return '';})()",
+                    new android.webkit.ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            if (value != null && value.length() > 2) {
+                                extractedVideoUrl = value.replace("\"", "");
+                            }
+                        }
+                    }
+                );
+            }
+        });
+    }
+
+    public String getExtractedVideoUrl() {
+        return extractedVideoUrl;
+    }
+    
     public String getCurrentUrl() {
         return currentUrl;
     }
