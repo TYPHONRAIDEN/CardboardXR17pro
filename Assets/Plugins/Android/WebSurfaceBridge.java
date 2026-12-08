@@ -192,6 +192,7 @@ public class WebSurfaceBridge {
             }
         });
     }
+    private volatile String extractedVideoUrl = "";
 
     public void sendClick(final float normX, final float normY) {
         activity.runOnUiThread(new Runnable() {
@@ -200,31 +201,60 @@ public class WebSurfaceBridge {
                 if (webView == null) return;
                 webView.onResume();
                 webView.requestFocus();
-                float cx = Math.max(0f, Math.min(width - 1f, normX * width));
-                float cy = Math.max(0f, Math.min(height - 1f, normY * height));
-                long now = SystemClock.uptimeMillis();
-                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, cy, 0);
-                down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-                MotionEvent up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, cx, cy, 0);
-                up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-                webView.dispatchTouchEvent(down);
-                webView.dispatchTouchEvent(up);
-                down.recycle();
-                up.recycle();
-
                 String js = "(function(){" +
-                    "var x=" + normX + "*window.innerWidth;" +
-                    "var y=" + normY + "*window.innerHeight;" +
+                    "var w=document.documentElement.clientWidth||window.innerWidth;" +
+                    "var h=document.documentElement.clientHeight||window.innerHeight;" +
+                    "var x=" + normX + "*w;" +
+                    "var y=" + normY + "*h;" +
+                    "var dot=document.createElement('div');" +
+                    "dot.style.cssText='position:fixed;left:'+(x-8)+'px;top:'+(y-8)+'px;width:16px;height:16px;border-radius:50%;background:rgba(255,40,40,0.85);z-index:999999;pointer-events:none;';" +
+                    "document.body.appendChild(dot);setTimeout(function(){dot.remove();},600);" +
                     "var el=document.elementFromPoint(x,y);" +
                     "if(!el)return;" +
-                    "var clickable=el.closest('a,button,[role=\"button\"],[tabindex],input,select,textarea')||el;" +
-                    "clickable.focus&&clickable.focus();" +
-                    "clickable.click&&clickable.click();" +
+                    "var target=el.closest('a,button,[role=\"button\"],[tabindex],input,select,textarea,ytd-thumbnail,ytm-media-item')||el;" +
+                    "['mousedown','mouseup','click'].forEach(function(t){" +
+                    "target.dispatchEvent(new MouseEvent(t,{view:window,bubbles:true,cancelable:true,clientX:x,clientY:y}));" +
+                    "});" +
+                    "if(target.focus)target.focus();" +
                     "})();";
                 webView.evaluateJavascript(js, null);
             }
         });
     }
+
+    public void queryYoutubeMp4Url() {
+        extractedVideoUrl = "";
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView == null) return;
+                String js = "(function(){" +
+                    "try{" +
+                    "var p=window.ytInitialPlayerResponse;" +
+                    "if(p&&p.streamingData&&p.streamingData.formats){" +
+                    "var fmts=p.streamingData.formats;" +
+                    "for(var i=fmts.length-1;i>=0;i--){if(fmts[i].url)return fmts[i].url;}" +
+                    "}" +
+                    "var v=document.querySelector('video');" +
+                    "if(v){var u=v.currentSrc||v.src||'';if(u&&!u.startsWith('blob:'))return u;}" +
+                    "}catch(e){}return '';" +
+                    "})();";
+                webView.evaluateJavascript(js, new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.length() > 2) {
+                            extractedVideoUrl = value.replace("\"", "");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    public String getExtractedVideoUrl() {
+        return extractedVideoUrl;
+    }
+
     public String getCurrentUrl() {
         return currentUrl;
     }
