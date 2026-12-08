@@ -199,19 +199,32 @@ public class WebSurfaceBridge {
             public void run() {
                 if (webView == null) return;
                 webView.onResume();
+                webView.requestFocus();
                 float cx = Math.max(0f, Math.min(width - 1f, normX * width));
                 float cy = Math.max(0f, Math.min(height - 1f, normY * height));
                 long now = SystemClock.uptimeMillis();
                 MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, cy, 0);
-                MotionEvent up = MotionEvent.obtain(now, now + 45, MotionEvent.ACTION_UP, cx, cy, 0);
+                down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                MotionEvent up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, cx, cy, 0);
+                up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
                 webView.dispatchTouchEvent(down);
                 webView.dispatchTouchEvent(up);
                 down.recycle();
                 up.recycle();
+
+                String js = "(function(){" +
+                    "var x=" + normX + "*window.innerWidth;" +
+                    "var y=" + normY + "*window.innerHeight;" +
+                    "var el=document.elementFromPoint(x,y);" +
+                    "if(!el)return;" +
+                    "var clickable=el.closest('a,button,[role=\"button\"],[tabindex],input,select,textarea')||el;" +
+                    "clickable.focus&&clickable.focus();" +
+                    "clickable.click&&clickable.click();" +
+                    "})();";
+                webView.evaluateJavascript(js, null);
             }
         });
     }
-
     public String getCurrentUrl() {
         return currentUrl;
     }
