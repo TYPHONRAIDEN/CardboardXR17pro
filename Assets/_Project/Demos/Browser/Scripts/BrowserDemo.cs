@@ -390,6 +390,13 @@ namespace CardboardXR.Demos.Browser
 
         void OnScreenPointerClick(PointerEventData eventData)
         {
+            if (m_IsPlaying3D && m_VideoPlayer != null)
+            {
+                if (m_VideoPlayer.isPlaying) m_VideoPlayer.Pause();
+                else m_VideoPlayer.Play();
+                return;
+            }
+
             var rt = m_ScreenImage.rectTransform;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
@@ -405,7 +412,7 @@ namespace CardboardXR.Demos.Browser
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge != null)
+            if (m_Bridge != null && !m_IsPlaying3D)
             {
                 if (m_Bridge.Call<bool>("hasNewFrame"))
                 {
@@ -488,7 +495,81 @@ namespace CardboardXR.Demos.Browser
         void ToggleWatchOverlay()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            m_Bridge?.Call("toggleVideoOverlay");
+            if (m_IsPlaying3D)
+            {
+                m_IsPlaying3D = false;
+                if (m_VideoPlayer != null) m_VideoPlayer.Stop();
+                if (m_ScreenImage != null && m_WebTexture != null)
+                {
+                    m_ScreenImage.texture = m_WebTexture;
+                    m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
+                }
+                if (m_UrlLabel != null) m_UrlLabel.text = "Browser mode";
+                return;
+            }
+            StartCoroutine(StartFloatingVideoRoutine());
+#endif
+        }
+
+        IEnumerator StartFloatingVideoRoutine()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (m_Bridge == null) yield break;
+            if (m_UrlLabel != null) m_UrlLabel.text = "Loading 3D...";
+            m_Bridge.Call("queryActiveVideoStream");
+
+            string streamUrl = "";
+            for (int i = 0; i < 15; i++)
+            {
+                yield return new WaitForSeconds(0.1f);
+                streamUrl = m_Bridge.Call<string>("getExtractedVideoUrl");
+                if (!string.IsNullOrEmpty(streamUrl)) break;
+            }
+
+            if (string.IsNullOrEmpty(streamUrl))
+            {
+                if (m_UrlLabel != null) m_UrlLabel.text = "Play video first";
+                yield break;
+            }
+
+            if (m_VideoRT == null)
+                m_VideoRT = new RenderTexture(1280, 720, 0);
+
+            if (m_VideoPlayer == null)
+            {
+                m_VideoPlayer = gameObject.AddComponent<VideoPlayer>();
+                m_VideoPlayer.playOnAwake = false;
+                m_VideoPlayer.renderMode = VideoRenderMode.RenderTexture;
+                m_VideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
+                m_VideoPlayer.isLooping = false;
+            }
+
+            m_VideoPlayer.targetTexture = m_VideoRT;
+            m_VideoPlayer.source = VideoSource.Url;
+            m_VideoPlayer.url = streamUrl;
+            m_VideoPlayer.Prepare();
+
+            float timeout = 8f;
+            while (!m_VideoPlayer.isPrepared && timeout > 0f)
+            {
+                timeout -= Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            if (m_VideoPlayer.isPrepared)
+            {
+                m_IsPlaying3D = true;
+                m_ScreenImage.texture = m_VideoRT;
+                m_ScreenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+                m_VideoPlayer.Play();
+                if (m_UrlLabel != null) m_UrlLabel.text = "Playing 3D";
+            }
+            else if (m_UrlLabel != null)
+            {
+                m_UrlLabel.text = "Stream blocked";
+            }
+#else
+            yield break;
 #endif
         }
         
