@@ -546,16 +546,24 @@ namespace CardboardXR.Demos.Browser
             txt.color = Color.white;
             txt.text = label;
         }
-
+        
         void OnScreenPointerClick(PointerEventData eventData)
         {
             if (m_ScreenImage == null)
                 return;
 
             var rt = m_ScreenImage.rectTransform;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
+            Vector2 local;
+            if (eventData.pointerCurrentRaycast.isValid)
+            {
+                Vector3 local3 = rt.InverseTransformPoint(eventData.pointerCurrentRaycast.worldPosition);
+                local = new Vector2(local3.x, local3.y);
+            }
+            else if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rt, eventData.position, eventData.pressEventCamera, out local))
+            {
                 return;
+            }
 
             float nx = Mathf.Clamp01((local.x - rt.rect.x) / rt.rect.width);
             float ny = Mathf.Clamp01(1f - ((local.y - rt.rect.y) / rt.rect.height));
