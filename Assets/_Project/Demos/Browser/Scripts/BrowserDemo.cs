@@ -109,10 +109,10 @@ namespace CardboardXR.Demos.Browser
 
             CreateDesktopTile(m_DesktopPanel.transform, "YouTube", "YT", new Color(0.86f, 0.14f, 0.16f, 1f), -460f, 165f, () => OpenWebApp("https://youtube.com"));
             CreateDesktopTile(m_DesktopPanel.transform, "Chrome", "WEB", new Color(0.16f, 0.48f, 0.92f, 1f), -155f, 165f, () => OpenWebApp("https://google.com"));
-            CreateDesktopTile(m_DesktopPanel.transform, "Zomato", "ZM", new Color(0.88f, 0.20f, 0.26f, 1f), 155f, 165f, () => OpenWebApp("https://zomato.com"));
-            CreateDesktopTile(m_DesktopPanel.transform, "Swiggy", "SW", new Color(0.95f, 0.45f, 0.10f, 1f), 460f, 165f, () => OpenWebApp("https://swiggy.com"));
-
-            CreateDesktopTile(m_DesktopPanel.transform, "WhatsApp Web", "WA", new Color(0.12f, 0.72f, 0.36f, 1f), -460f, -85f, () => OpenWebApp("https://whatsapp.com"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Zomato", "ZM", new Color(0.88f, 0.20f, 0.26f, 1f), 155f, 165f, () => OpenWebApp("https://www.zomato.com" + "/fatehabad"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Swiggy", "SW", new Color(0.95f, 0.45f, 0.10f, 1f), 460f, 165f, () => OpenWebApp("https://www.swiggy.com" + "/"));
+            
+            CreateDesktopTile(m_DesktopPanel.transform, "WhatsApp Web", "WA", new Color(0.12f, 0.72f, 0.36f, 1f), -460f, -85f, () => OpenWebApp("https://web.whatsapp.com" + "/"));
             CreateDesktopTile(m_DesktopPanel.transform, "Wikipedia", "WIKI", new Color(0.32f, 0.38f, 0.48f, 1f), -155f, -85f, () => OpenWebApp("https://wikipedia.org"));
             CreateDesktopTile(m_DesktopPanel.transform, "Notes", "NOTE", new Color(0.88f, 0.68f, 0.14f, 1f), 155f, -85f, () => OpenNotesApp());
 
@@ -130,9 +130,9 @@ namespace CardboardXR.Demos.Browser
             screenRt.anchoredPosition = new Vector2(0f, -34f);
             screenRt.sizeDelta = new Vector2(1296f, 686f);
             m_ScreenImage = screenGo.AddComponent<RawImage>();
-
+            
             var trigger = screenGo.AddComponent<EventTrigger>();
-            var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
             entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
             trigger.triggers.Add(entry);
             CreateButton(m_BrowserPanel.transform, "<", -610f, 346f, 52f, 58f, () => GoBack());
@@ -196,9 +196,9 @@ namespace CardboardXR.Demos.Browser
             CreateButton(taskbarGo.transform, "Desktop", -575f, 0f, 136f, 54f, () => ShowDesktop(), new Color(0.16f, 0.48f, 0.92f, 1f));
             CreateButton(taskbarGo.transform, "YouTube", -432f, 0f, 124f, 54f, () => OpenWebApp("https://youtube.com"));
             CreateButton(taskbarGo.transform, "Chrome", -298f, 0f, 120f, 54f, () => OpenWebApp("https://google.com"));
-            CreateButton(taskbarGo.transform, "Zomato", -168f, 0f, 118f, 54f, () => OpenWebApp("https://zomato.com"));
-            CreateButton(taskbarGo.transform, "Swiggy", -40f, 0f, 118f, 54f, () => OpenWebApp("https://swiggy.com"));
-            CreateButton(taskbarGo.transform, "WhatsApp", 96f, 0f, 134f, 54f, () => OpenWebApp("https://whatsapp.com"));
+            CreateButton(taskbarGo.transform, "Zomato", -168f, 0f, 118f, 54f, () => OpenWebApp("https://www.zomato.com" + "/fatehabad"));
+            CreateButton(taskbarGo.transform, "Swiggy", -40f, 0f, 118f, 54f, () => OpenWebApp("https://www.swiggy.com" + "/"));
+            CreateButton(taskbarGo.transform, "WhatsApp", 96f, 0f, 134f, 54f, () => OpenWebApp("https://web.whatsapp.com" + "/"));
 
             CreateButton(taskbarGo.transform, "-", 250f, 0f, 54f, 54f, () => ResizeWindow(-0.18f));
             CreateButton(taskbarGo.transform, "+", 312f, 0f, 54f, 54f, () => ResizeWindow(0.18f));
@@ -549,13 +549,16 @@ namespace CardboardXR.Demos.Browser
 
         void OnScreenPointerClick(PointerEventData eventData)
         {
+            if (m_ScreenImage == null)
+                return;
+
             var rt = m_ScreenImage.rectTransform;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
                 return;
 
-            float nx = (local.x - rt.rect.x) / rt.rect.width;
-            float ny = 1f - ((local.y - rt.rect.y) / rt.rect.height);
+            float nx = Mathf.Clamp01((local.x - rt.rect.x) / rt.rect.width);
+            float ny = Mathf.Clamp01(1f - ((local.y - rt.rect.y) / rt.rect.height));
 #if UNITY_ANDROID && !UNITY_EDITOR
             m_Bridge?.Call("sendClick", nx, ny);
 #endif
