@@ -84,7 +84,7 @@ public class WebSurfaceBridge {
                         public void onPageFinished(WebView view, String url) {
                             view.setInitialScale(38);
                             view.evaluateJavascript(
-                                "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=1280,initial-scale=0.667,maximum-scale=0.667,user-scalable=no';})();",
+                                "(function(){try{Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});}catch(e){}var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=1280,initial-scale=0.667,maximum-scale=0.667,user-scalable=no';})();",
                                 null
                             );
                             view.onResume();
