@@ -1,7 +1,4 @@
 using System;
-using System.Collections;
-using UnityEngine.Video;
-using UnityEngine.Networking;
 using CardboardXR.Demos;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
@@ -19,31 +16,36 @@ namespace CardboardXR.Demos.Browser
         const int TexHeight = 480;
 
         Transform m_WindowRoot;
+        GameObject m_DesktopPanel;
+        GameObject m_BrowserPanel;
+        GameObject m_NotesPanel;
+        Text m_NotesBodyText;
+        string m_NotesBuffer = "Welcome to CardboardOS 3D Desktop!\nTap Type Note to write, or open YouTube, Chrome, Zomato, Swiggy & WhatsApp Web.";
+
         RawImage m_ScreenImage;
         Texture2D m_WebTexture;
         Text m_UrlLabel;
+        Text m_ClockLabel;
         GameObject m_KeyboardPanel;
         Text m_TypedUrlText;
         string m_TypedBuffer = "https://";
         string m_CurrentUrl = "https://youtube.com";
-        float m_WindowScale = 0.75f;
-        VideoPlayer m_VideoPlayer;
-        RenderTexture m_VideoRT;
-        bool m_IsPlaying3D;
+        float m_WindowScale = 0.78f;
         float m_NextCopyTime;
+        bool m_EditingNotes;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_Bridge;
         AndroidJavaObject m_Activity;
-        float m_NextCaptureTime;
 #endif
 
         public override void OnDemoEnter(CoreServices core)
         {
             try
             {
-                BuildVisionProWindow();
+                BuildDesktopWindow();
                 InitWebView();
+                ShowDesktop();
             }
             catch (Exception e)
             {
@@ -62,87 +64,173 @@ namespace CardboardXR.Demos.Browser
 #endif
         }
 
-        void BuildVisionProWindow()
+        void BuildDesktopWindow()
         {
             if (m_WindowRoot != null)
                 return;
 
-            var rootGo = new GameObject("VisionBrowserWindow");
+            var rootGo = new GameObject("VisionDesktopWindow");
             rootGo.transform.SetParent(transform, false);
             m_WindowRoot = rootGo.transform;
             RecenterWindow();
 
-            var canvasGo = new GameObject("BrowserCanvas");
+            var canvasGo = new GameObject("DesktopCanvas");
             canvasGo.transform.SetParent(m_WindowRoot, false);
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvasGo.AddComponent<GazeCanvas>();
-            
+
             var rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1320f, 845f);
+            rt.sizeDelta = new Vector2(1340f, 860f);
             canvasGo.transform.localScale = Vector3.one * 0.0012f;
 
-            var bg = canvasGo.AddComponent<Image>();
-            bg.color = new Color(0.08f, 0.09f, 0.12f, 0.96f);
+            var frameBg = canvasGo.AddComponent<Image>();
+            frameBg.color = new Color(0.05f, 0.07f, 0.11f, 0.96f);
+
+            m_DesktopPanel = new GameObject("DesktopWallpaper");
+            m_DesktopPanel.transform.SetParent(canvasGo.transform, false);
+            var deskRt = m_DesktopPanel.AddComponent<RectTransform>();
+            deskRt.anchoredPosition = new Vector2(0f, 34f);
+            deskRt.sizeDelta = new Vector2(1316f, 768f);
+            var deskImg = m_DesktopPanel.AddComponent<Image>();
+            deskImg.color = new Color(0.08f, 0.13f, 0.22f, 0.96f);
+
+            var titleGo = new GameObject("DesktopHeader");
+            titleGo.transform.SetParent(m_DesktopPanel.transform, false);
+            var titleRt = titleGo.AddComponent<RectTransform>();
+            titleRt.anchoredPosition = new Vector2(0f, 315f);
+            titleRt.sizeDelta = new Vector2(1200f, 54f);
+            var titleTxt = titleGo.AddComponent<Text>();
+            titleTxt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            titleTxt.fontSize = 26;
+            titleTxt.alignment = TextAnchor.MiddleLeft;
+            titleTxt.color = new Color(0.92f, 0.95f, 1f, 0.95f);
+            titleTxt.text = "CardboardOS Desktop   |   Select an App";
+
+            CreateDesktopTile(m_DesktopPanel.transform, "YouTube", "YT", new Color(0.86f, 0.14f, 0.16f, 1f), -460f, 165f, () => OpenWebApp("https://youtube.com"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Chrome", "WEB", new Color(0.16f, 0.48f, 0.92f, 1f), -155f, 165f, () => OpenWebApp("https://google.com"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Zomato", "ZM", new Color(0.88f, 0.20f, 0.26f, 1f), 155f, 165f, () => OpenWebApp("https://zomato.com"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Swiggy", "SW", new Color(0.95f, 0.45f, 0.10f, 1f), 460f, 165f, () => OpenWebApp("https://swiggy.com"));
+
+            CreateDesktopTile(m_DesktopPanel.transform, "WhatsApp Web", "WA", new Color(0.12f, 0.72f, 0.36f, 1f), -460f, -85f, () => OpenWebApp("https://whatsapp.com"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Wikipedia", "WIKI", new Color(0.32f, 0.38f, 0.48f, 1f), -155f, -85f, () => OpenWebApp("https://wikipedia.org"));
+            CreateDesktopTile(m_DesktopPanel.transform, "Notes", "NOTE", new Color(0.88f, 0.68f, 0.14f, 1f), 155f, -85f, () => OpenNotesApp());
+
+            m_BrowserPanel = new GameObject("BrowserWindow");
+            m_BrowserPanel.transform.SetParent(canvasGo.transform, false);
+            var brRt = m_BrowserPanel.AddComponent<RectTransform>();
+            brRt.anchoredPosition = new Vector2(0f, 34f);
+            brRt.sizeDelta = new Vector2(1316f, 768f);
+            var brBg = m_BrowserPanel.AddComponent<Image>();
+            brBg.color = new Color(0.08f, 0.09f, 0.12f, 0.98f);
 
             var screenGo = new GameObject("WebScreen");
-            screenGo.transform.SetParent(canvasGo.transform, false);
+            screenGo.transform.SetParent(m_BrowserPanel.transform, false);
             var screenRt = screenGo.AddComponent<RectTransform>();
-            screenRt.anchoredPosition = new Vector2(0f, -48f);
-            screenRt.sizeDelta = new Vector2(1300f, 732f);
+            screenRt.anchoredPosition = new Vector2(0f, -34f);
+            screenRt.sizeDelta = new Vector2(1296f, 686f);
             m_ScreenImage = screenGo.AddComponent<RawImage>();
-            
+
             var trigger = screenGo.AddComponent<EventTrigger>();
             var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
             entry.callback.AddListener(data => OnScreenPointerClick((PointerEventData)data));
             trigger.triggers.Add(entry);
-
-            CreateButton(canvasGo.transform, "<", -615f, 392f, 48f, 84f, () => GoBack());
-            CreateButton(canvasGo.transform, ">", -560f, 392f, 48f, 84f, () => GoForward());
-            CreateButton(canvasGo.transform, "Reload", -482f, 392f, 92f, 84f, () => LoadUrl(m_CurrentUrl));
-            CreateButton(canvasGo.transform, "YouTube", -372f, 392f, 108f, 84f, () => LoadUrl("https://youtube.com"));
-            CreateButton(canvasGo.transform, "Google", -258f, 392f, 100f, 84f, () => LoadUrl("https://google.com"));
-            CreateButton(canvasGo.transform, "Keys", -162f, 392f, 80f, 84f, () => ToggleVrKeyboard());
-            CreateButton(canvasGo.transform, "Mic", -92f, 392f, 64f, 84f, () => StartVoiceSearch());
-            CreateButton(canvasGo.transform, "Watch", -16f, 392f, 78f, 84f, () => ToggleWatchOverlay());
-            CreateButton(canvasGo.transform, "-", 185f, 392f, 48f, 84f, () => ResizeWindow(-0.2f));
-            CreateButton(canvasGo.transform, "+", 240f, 392f, 48f, 84f, () => ResizeWindow(0.2f));
-            CreateButton(canvasGo.transform, "Center", 328f, 392f, 98f, 84f, () => RecenterWindow());
-            CreateButton(canvasGo.transform, "Up", 435f, 392f, 88f, 84f, () => ScrollWeb(1));
-            CreateButton(canvasGo.transform, "Down", 542f, 392f, 98f, 84f, () => ScrollWeb(-1));
+            CreateButton(m_BrowserPanel.transform, "<", -610f, 346f, 52f, 58f, () => GoBack());
+            CreateButton(m_BrowserPanel.transform, ">", -550f, 346f, 52f, 58f, () => GoForward());
+            CreateButton(m_BrowserPanel.transform, "Reload", -468f, 346f, 96f, 58f, () => LoadUrl(m_CurrentUrl));
+            CreateButton(m_BrowserPanel.transform, "Keys", -364f, 346f, 88f, 58f, () => OpenKeyboard(false));
+            CreateButton(m_BrowserPanel.transform, "Mic", -272f, 346f, 76f, 58f, () => StartVoiceSearch());
+            CreateButton(m_BrowserPanel.transform, "Up", 330f, 346f, 84f, 58f, () => ScrollWeb(1));
+            CreateButton(m_BrowserPanel.transform, "Down", 424f, 346f, 92f, 58f, () => ScrollWeb(-1));
+            CreateButton(m_BrowserPanel.transform, "Minimize", 554f, 346f, 138f, 58f, () => ShowDesktop(), new Color(0.18f, 0.42f, 0.82f, 1f));
 
             var urlGo = new GameObject("UrlText");
-            urlGo.transform.SetParent(canvasGo.transform, false);
+            urlGo.transform.SetParent(m_BrowserPanel.transform, false);
             var urlRt = urlGo.AddComponent<RectTransform>();
-            urlRt.anchoredPosition = new Vector2(92f, 392f);
-            urlRt.sizeDelta = new Vector2(125f, 80f);
+            urlRt.anchoredPosition = new Vector2(20f, 346f);
+            urlRt.sizeDelta = new Vector2(460f, 54f);
             m_UrlLabel = urlGo.AddComponent<Text>();
             m_UrlLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            m_UrlLabel.fontSize = 15;
+            m_UrlLabel.fontSize = 18;
             m_UrlLabel.alignment = TextAnchor.MiddleLeft;
-            m_UrlLabel.color = new Color(0.8f, 0.85f, 0.95f, 1f);
+            m_UrlLabel.color = new Color(0.85f, 0.90f, 1f, 1f);
             m_UrlLabel.text = "youtube.com";
 
             var urlTrigger = urlGo.AddComponent<EventTrigger>();
             var urlClick = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-            urlClick.callback.AddListener(_ => ToggleVrKeyboard());
+            urlClick.callback.AddListener(_ => OpenKeyboard(false));
             urlTrigger.triggers.Add(urlClick);
+
+            m_NotesPanel = new GameObject("NotesWindow");
+            m_NotesPanel.transform.SetParent(canvasGo.transform, false);
+            var nRt = m_NotesPanel.AddComponent<RectTransform>();
+            nRt.anchoredPosition = new Vector2(0f, 34f);
+            nRt.sizeDelta = new Vector2(1060f, 640f);
+            var nBg = m_NotesPanel.AddComponent<Image>();
+            nBg.color = new Color(0.11f, 0.12f, 0.16f, 0.98f);
+
+            var nBodyGo = new GameObject("NotesBody");
+            nBodyGo.transform.SetParent(m_NotesPanel.transform, false);
+            var nbRt = nBodyGo.AddComponent<RectTransform>();
+            nbRt.anchoredPosition = new Vector2(0f, -20f);
+            nbRt.sizeDelta = new Vector2(980f, 480f);
+            m_NotesBodyText = nBodyGo.AddComponent<Text>();
+            m_NotesBodyText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            m_NotesBodyText.fontSize = 24;
+            m_NotesBodyText.alignment = TextAnchor.UpperLeft;
+            m_NotesBodyText.color = Color.white;
+            m_NotesBodyText.text = m_NotesBuffer;
+
+            CreateButton(m_NotesPanel.transform, "Type Note", -360f, 272f, 170f, 58f, () => OpenKeyboard(true), new Color(0.18f, 0.45f, 0.85f, 1f));
+            CreateButton(m_NotesPanel.transform, "Clear", -185f, 272f, 130f, 58f, () => { m_NotesBuffer = ""; m_NotesBodyText.text = ""; });
+            CreateButton(m_NotesPanel.transform, "Close", 420f, 272f, 130f, 58f, () => ShowDesktop(), new Color(0.75f, 0.20f, 0.24f, 1f));
+
+            var taskbarGo = new GameObject("WindowsTaskbar");
+            taskbarGo.transform.SetParent(canvasGo.transform, false);
+            var tbRt = taskbarGo.AddComponent<RectTransform>();
+            tbRt.anchoredPosition = new Vector2(0f, -390f);
+            tbRt.sizeDelta = new Vector2(1316f, 68f);
+            var tbBg = taskbarGo.AddComponent<Image>();
+            tbBg.color = new Color(0.04f, 0.05f, 0.08f, 0.98f);
+
+            CreateButton(taskbarGo.transform, "Desktop", -575f, 0f, 136f, 54f, () => ShowDesktop(), new Color(0.16f, 0.48f, 0.92f, 1f));
+            CreateButton(taskbarGo.transform, "YouTube", -432f, 0f, 124f, 54f, () => OpenWebApp("https://youtube.com"));
+            CreateButton(taskbarGo.transform, "Chrome", -298f, 0f, 120f, 54f, () => OpenWebApp("https://google.com"));
+            CreateButton(taskbarGo.transform, "Zomato", -168f, 0f, 118f, 54f, () => OpenWebApp("https://zomato.com"));
+            CreateButton(taskbarGo.transform, "Swiggy", -40f, 0f, 118f, 54f, () => OpenWebApp("https://swiggy.com"));
+            CreateButton(taskbarGo.transform, "WhatsApp", 96f, 0f, 134f, 54f, () => OpenWebApp("https://whatsapp.com"));
+
+            CreateButton(taskbarGo.transform, "-", 250f, 0f, 54f, 54f, () => ResizeWindow(-0.18f));
+            CreateButton(taskbarGo.transform, "+", 312f, 0f, 54f, 54f, () => ResizeWindow(0.18f));
+            CreateButton(taskbarGo.transform, "Center", 412f, 0f, 118f, 54f, () => RecenterWindow());
+
+            var clockGo = new GameObject("TaskbarClock");
+            clockGo.transform.SetParent(taskbarGo.transform, false);
+            var clkRt = clockGo.AddComponent<RectTransform>();
+            clkRt.anchoredPosition = new Vector2(565f, 0f);
+            clkRt.sizeDelta = new Vector2(150f, 54f);
+            m_ClockLabel = clockGo.AddComponent<Text>();
+            m_ClockLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            m_ClockLabel.fontSize = 20;
+            m_ClockLabel.alignment = TextAnchor.MiddleRight;
+            m_ClockLabel.color = new Color(0.88f, 0.92f, 1f, 1f);
+            m_ClockLabel.text = DateTime.Now.ToString("hh:mm tt");
 
             BuildVrKeyboard(canvasGo.transform);
 
             var grabGo = new GameObject("VisionGrabBar");
             grabGo.transform.SetParent(m_WindowRoot, false);
-            grabGo.transform.localPosition = new Vector3(0f, -0.58f, 0f);
+            grabGo.transform.localPosition = new Vector3(0f, -0.59f, 0f);
             var grabCanvas = grabGo.AddComponent<Canvas>();
             grabCanvas.renderMode = RenderMode.WorldSpace;
             var grabRt = grabGo.GetComponent<RectTransform>();
-            grabRt.sizeDelta = new Vector2(420f, 36f);
+            grabRt.sizeDelta = new Vector2(440f, 36f);
             grabGo.transform.localScale = Vector3.one * 0.0012f;
             var pillImg = grabGo.AddComponent<Image>();
             pillImg.color = new Color(0.92f, 0.94f, 0.98f, 1f);
 
             var grabCol = grabGo.AddComponent<BoxCollider>();
-            grabCol.size = new Vector3(420f, 36f, 30f);
+            grabCol.size = new Vector3(440f, 36f, 30f);
 
             var rb = rootGo.AddComponent<Rigidbody>();
             rb.useGravity = false;
@@ -158,6 +246,80 @@ namespace CardboardXR.Demos.Browser
 
             m_WindowRoot.localScale = Vector3.one * m_WindowScale;
         }
+        void CreateDesktopTile(Transform parent, string appName, string badge, Color badgeColor, float x, float y, Action onClick)
+        {
+            var tileGo = new GameObject(appName + "Tile");
+            tileGo.transform.SetParent(parent, false);
+            var rt = tileGo.AddComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(240f, 195f);
+
+            var bg = tileGo.AddComponent<Image>();
+            bg.color = new Color(0.13f, 0.18f, 0.28f, 0.92f);
+
+            var trigger = tileGo.AddComponent<EventTrigger>();
+            var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+            entry.callback.AddListener(_ => onClick?.Invoke());
+            trigger.triggers.Add(entry);
+
+            var iconGo = new GameObject("IconBadge");
+            iconGo.transform.SetParent(tileGo.transform, false);
+            var iRt = iconGo.AddComponent<RectTransform>();
+            iRt.anchoredPosition = new Vector2(0f, 24f);
+            iRt.sizeDelta = new Vector2(96f, 96f);
+            var iImg = iconGo.AddComponent<Image>();
+            iImg.color = badgeColor;
+
+            var bTxtGo = new GameObject("BadgeText");
+            bTxtGo.transform.SetParent(iconGo.transform, false);
+            var btRt = bTxtGo.AddComponent<RectTransform>();
+            btRt.anchorMin = Vector2.zero;
+            btRt.anchorMax = Vector2.one;
+            btRt.offsetMin = Vector2.zero;
+            btRt.offsetMax = Vector2.zero;
+            var bTxt = bTxtGo.AddComponent<Text>();
+            bTxt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            bTxt.fontSize = 26;
+            bTxt.fontStyle = FontStyle.Bold;
+            bTxt.alignment = TextAnchor.MiddleCenter;
+            bTxt.color = Color.white;
+            bTxt.text = badge;
+
+            var lblGo = new GameObject("AppLabel");
+            lblGo.transform.SetParent(tileGo.transform, false);
+            var lRt = lblGo.AddComponent<RectTransform>();
+            lRt.anchoredPosition = new Vector2(0f, -56f);
+            lRt.sizeDelta = new Vector2(224f, 44f);
+            var lbl = lblGo.AddComponent<Text>();
+            lbl.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            lbl.fontSize = 21;
+            lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.color = Color.white;
+            lbl.text = appName;
+        }
+
+        void ShowDesktop()
+        {
+            if (m_DesktopPanel != null) m_DesktopPanel.SetActive(true);
+            if (m_BrowserPanel != null) m_BrowserPanel.SetActive(false);
+            if (m_NotesPanel != null) m_NotesPanel.SetActive(false);
+            if (m_KeyboardPanel != null) m_KeyboardPanel.SetActive(false);
+        }
+
+        void OpenWebApp(string url)
+        {
+            if (m_DesktopPanel != null) m_DesktopPanel.SetActive(false);
+            if (m_NotesPanel != null) m_NotesPanel.SetActive(false);
+            if (m_BrowserPanel != null) m_BrowserPanel.SetActive(true);
+            LoadUrl(url);
+        }
+
+        void OpenNotesApp()
+        {
+            if (m_DesktopPanel != null) m_DesktopPanel.SetActive(false);
+            if (m_BrowserPanel != null) m_BrowserPanel.SetActive(false);
+            if (m_NotesPanel != null) m_NotesPanel.SetActive(true);
+        }
 
         void ResizeWindow(float delta)
         {
@@ -167,23 +329,17 @@ namespace CardboardXR.Demos.Browser
             m_WindowRoot.localScale = Vector3.one * m_WindowScale;
         }
 
-        void TogglePassthroughAspect()
-        {
-            PassthroughController.FillLensView = !PassthroughController.FillLensView;
-            if (m_UrlLabel != null)
-                m_UrlLabel.text = PassthroughController.FillLensView ? "View: 1:1" : "View: 16:9";
-        }
         void BuildVrKeyboard(Transform parent)
         {
             m_KeyboardPanel = new GameObject("VrKeyboardPanel");
             m_KeyboardPanel.transform.SetParent(parent, false);
             var kbRt = m_KeyboardPanel.AddComponent<RectTransform>();
-            kbRt.anchoredPosition = new Vector2(0f, -150f);
+            kbRt.anchoredPosition = new Vector2(0f, -135f);
             kbRt.sizeDelta = new Vector2(1060f, 390f);
-            m_KeyboardPanel.transform.localPosition = new Vector3(0f, -150f, -25f);
+            m_KeyboardPanel.transform.localPosition = new Vector3(0f, -135f, -25f);
 
             var kbBg = m_KeyboardPanel.AddComponent<Image>();
-            kbBg.color = new Color(0.06f, 0.07f, 0.10f, 0.97f);
+            kbBg.color = new Color(0.06f, 0.07f, 0.10f, 0.98f);
 
             var inputBg = new GameObject("TypedUrlBar");
             inputBg.transform.SetParent(m_KeyboardPanel.transform, false);
@@ -207,7 +363,7 @@ namespace CardboardXR.Demos.Browser
             m_TypedUrlText.color = Color.white;
             m_TypedUrlText.text = m_TypedBuffer;
 
-            CreateButton(m_KeyboardPanel.transform, "GO", 345f, 150f, 110f, 54f, () => SubmitVrKeyboard());
+            CreateButton(m_KeyboardPanel.transform, "OK", 345f, 150f, 110f, 54f, () => SubmitVrKeyboard());
             CreateButton(m_KeyboardPanel.transform, "X", 455f, 150f, 75f, 54f, () => m_KeyboardPanel.SetActive(false));
 
             string[] rows = new[]
@@ -230,25 +386,23 @@ namespace CardboardXR.Demos.Browser
                 }
             }
 
-            CreateButton(m_KeyboardPanel.transform, ".com", -320f, -168f, 130f, 52f, () => AppendKey(".com"));
-            CreateButton(m_KeyboardPanel.transform, "youtube.com", -145f, -168f, 195f, 52f, () => SetBuffer("https://youtube.com"));
-            CreateButton(m_KeyboardPanel.transform, "Clear", 45f, -168f, 130f, 52f, () => SetBuffer("https://"));
-            CreateButton(m_KeyboardPanel.transform, "Del", 200f, -168f, 130f, 52f, () => BackspaceKey());
-            CreateButton(m_KeyboardPanel.transform, "Load", 355f, -168f, 140f, 52f, () => SubmitVrKeyboard());
+            CreateButton(m_KeyboardPanel.transform, "Space", -320f, -168f, 130f, 52f, () => AppendKey(" "));
+            CreateButton(m_KeyboardPanel.transform, ".com", -175f, -168f, 125f, 52f, () => AppendKey(".com"));
+            CreateButton(m_KeyboardPanel.transform, "Clear", -35f, -168f, 125f, 52f, () => SetBuffer(""));
+            CreateButton(m_KeyboardPanel.transform, "Del", 105f, -168f, 125f, 52f, () => BackspaceKey());
+            CreateButton(m_KeyboardPanel.transform, "Done", 265f, -168f, 155f, 52f, () => SubmitVrKeyboard());
 
             m_KeyboardPanel.SetActive(false);
         }
 
-        void ToggleVrKeyboard()
+        void OpenKeyboard(bool forNotes)
         {
             if (m_KeyboardPanel == null)
                 return;
-            bool next = !m_KeyboardPanel.activeSelf;
-            m_KeyboardPanel.SetActive(next);
-            if (next)
-                SetBuffer(m_CurrentUrl);
+            m_EditingNotes = forNotes;
+            m_KeyboardPanel.SetActive(true);
+            SetBuffer(forNotes ? m_NotesBuffer : m_CurrentUrl);
         }
-
         void AppendKey(string s)
         {
             m_TypedBuffer += s;
@@ -275,12 +429,21 @@ namespace CardboardXR.Demos.Browser
 
         void SubmitVrKeyboard()
         {
-            string url = m_TypedBuffer.Trim();
-            if (!string.IsNullOrEmpty(url))
+            if (m_EditingNotes)
             {
-                if (!url.StartsWith("http://") && !url.StartsWith("https://"))
-                    url = "https://" + url;
-                LoadUrl(url);
+                m_NotesBuffer = m_TypedBuffer;
+                if (m_NotesBodyText != null)
+                    m_NotesBodyText.text = m_NotesBuffer;
+            }
+            else
+            {
+                string url = m_TypedBuffer.Trim();
+                if (!string.IsNullOrEmpty(url))
+                {
+                    if (!url.StartsWith("http://") && !url.StartsWith("https://"))
+                        url = "https://" + url;
+                    LoadUrl(url);
+                }
             }
             if (m_KeyboardPanel != null)
                 m_KeyboardPanel.SetActive(false);
@@ -290,7 +453,6 @@ namespace CardboardXR.Demos.Browser
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             _ = Microphone.devices;
-
             if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
             {
                 Permission.RequestUserPermission(Permission.Microphone);
@@ -298,7 +460,6 @@ namespace CardboardXR.Demos.Browser
                     m_UrlLabel.text = "Allow Mic & tap";
                 return;
             }
-
             if (m_Activity == null)
                 return;
 
@@ -311,19 +472,16 @@ namespace CardboardXR.Demos.Browser
                 {
                     using (var srClass = new AndroidJavaClass("android.speech.SpeechRecognizer"))
                     {
-                        bool available = srClass.CallStatic<bool>("isRecognitionAvailable", m_Activity);
-                        if (!available)
+                        if (!srClass.CallStatic<bool>("isRecognitionAvailable", m_Activity))
                         {
                             if (m_UrlLabel != null)
                                 m_UrlLabel.text = "No voice svc";
                             return;
                         }
-
                         var recognizer = srClass.CallStatic<AndroidJavaObject>("createSpeechRecognizer", m_Activity);
                         var intent = new AndroidJavaObject("android.content.Intent", "android.speech.action.RECOGNIZE_SPEECH");
                         intent.Call<AndroidJavaObject>("putExtra", "android.speech.extra.LANGUAGE_MODEL", "free_form");
                         intent.Call<AndroidJavaObject>("putExtra", "android.speech.extra.MAX_RESULTS", 1);
-
                         recognizer.Call("setRecognitionListener", new VoiceListenerProxy(this, recognizer));
                         recognizer.Call("startListening", intent);
                     }
@@ -356,7 +514,8 @@ namespace CardboardXR.Demos.Browser
                 m_WindowRoot.position = new Vector3(0f, 1.35f, 1.25f);
             }
         }
-        void CreateButton(Transform parent, string label, float xPos, float yPos, float width, float height, Action onClick)
+
+        void CreateButton(Transform parent, string label, float xPos, float yPos, float width, float height, Action onClick, Color? bgColor = null)
         {
             var btnGo = new GameObject(label + "Btn");
             btnGo.transform.SetParent(parent, false);
@@ -365,7 +524,7 @@ namespace CardboardXR.Demos.Browser
             rt.sizeDelta = new Vector2(width, height);
 
             var img = btnGo.AddComponent<Image>();
-            img.color = new Color(0.24f, 0.28f, 0.36f, 1f);
+            img.color = bgColor ?? new Color(0.22f, 0.26f, 0.35f, 1f);
 
             var trigger = btnGo.AddComponent<EventTrigger>();
             var clickEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
@@ -382,7 +541,7 @@ namespace CardboardXR.Demos.Browser
 
             var txt = txtGo.AddComponent<Text>();
             txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            txt.fontSize = 20;
+            txt.fontSize = 19;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = Color.white;
             txt.text = label;
@@ -390,13 +549,6 @@ namespace CardboardXR.Demos.Browser
 
         void OnScreenPointerClick(PointerEventData eventData)
         {
-            if (m_IsPlaying3D && m_VideoPlayer != null)
-            {
-                if (m_VideoPlayer.isPlaying) m_VideoPlayer.Pause();
-                else m_VideoPlayer.Play();
-                return;
-            }
-
             var rt = m_ScreenImage.rectTransform;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
@@ -411,8 +563,11 @@ namespace CardboardXR.Demos.Browser
 
         void Update()
         {
+            if (m_ClockLabel != null && Time.frameCount % 60 == 0)
+                m_ClockLabel.text = DateTime.Now.ToString("hh:mm tt");
+
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge != null && !m_IsPlaying3D)
+            if (m_Bridge != null && m_BrowserPanel != null && m_BrowserPanel.activeSelf)
             {
                 if (m_Bridge.Call<bool>("hasNewFrame"))
                 {
@@ -447,11 +602,11 @@ namespace CardboardXR.Demos.Browser
             m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
 
             using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-            using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
             {
+                m_Activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
                 m_Bridge = new AndroidJavaObject(
                     "com.cardboardxr.browser.WebSurfaceBridge",
-                    activity,
+                    m_Activity,
                     TexWidth,
                     TexHeight,
                     m_CurrentUrl
@@ -491,94 +646,7 @@ namespace CardboardXR.Demos.Browser
             m_Bridge?.Call("scrollBy", 0, -direction * 220);
 #endif
         }
-        
-        void ToggleWatchOverlay()
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_IsPlaying3D)
-            {
-                m_IsPlaying3D = false;
-                if (m_VideoPlayer != null) m_VideoPlayer.Stop();
-                if (m_ScreenImage != null && m_WebTexture != null)
-                {
-                    m_ScreenImage.texture = m_WebTexture;
-                    m_ScreenImage.uvRect = new Rect(0f, 1f, 1f, -1f);
-                }
-                if (m_UrlLabel != null) m_UrlLabel.text = "Browser mode";
-                return;
-            }
-            StartCoroutine(StartFloatingVideoRoutine());
-#endif
-        }
 
-        IEnumerator StartFloatingVideoRoutine()
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            if (m_Bridge == null) yield break;
-            if (m_UrlLabel != null) m_UrlLabel.text = "Loading 3D...";
-            m_Bridge.Call("queryActiveVideoStream");
-
-            string streamUrl = "";
-            for (int i = 0; i < 15; i++)
-            {
-                yield return new WaitForSeconds(0.1f);
-                streamUrl = m_Bridge.Call<string>("getExtractedVideoUrl");
-                if (!string.IsNullOrEmpty(streamUrl)) break;
-            }
-
-            if (string.IsNullOrEmpty(streamUrl))
-            {
-                if (m_UrlLabel != null) m_UrlLabel.text = "Play video first";
-                yield break;
-            }
-
-            if (m_VideoRT == null)
-                m_VideoRT = new RenderTexture(1280, 720, 0);
-
-            if (m_VideoPlayer == null)
-            {
-                m_VideoPlayer = gameObject.AddComponent<VideoPlayer>();
-                m_VideoPlayer.playOnAwake = false;
-                m_VideoPlayer.renderMode = VideoRenderMode.RenderTexture;
-                m_VideoPlayer.audioOutputMode = VideoAudioOutputMode.Direct;
-                m_VideoPlayer.isLooping = false;
-            }
-
-            m_VideoPlayer.targetTexture = m_VideoRT;
-            m_VideoPlayer.source = VideoSource.Url;
-            m_VideoPlayer.url = streamUrl;
-            m_VideoPlayer.Prepare();
-
-            float timeout = 8f;
-            while (!m_VideoPlayer.isPrepared && timeout > 0f)
-            {
-                timeout -= Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            if (m_VideoPlayer.isPrepared)
-            {
-                m_IsPlaying3D = true;
-                m_ScreenImage.texture = m_VideoRT;
-                m_ScreenImage.uvRect = new Rect(0f, 0f, 1f, 1f);
-                m_VideoPlayer.Play();
-                if (m_UrlLabel != null) m_UrlLabel.text = "Playing 3D";
-            }
-            else if (m_UrlLabel != null)
-            {
-                m_UrlLabel.text = "Stream blocked";
-            }
-#else
-            yield break;
-#endif
-        }
-        
-        void SendTouchClick(int x, int y)
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            m_Bridge?.Call("sendClick", (float)x, (float)y);
-#endif
-        }
 #if UNITY_ANDROID && !UNITY_EDITOR
         class VoiceListenerProxy : AndroidJavaProxy
         {
