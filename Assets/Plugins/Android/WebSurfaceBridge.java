@@ -46,7 +46,7 @@ public class WebSurfaceBridge {
 
                     webView = new WebView(activity);
                     webView.setBackgroundColor(0xFF10141C);
-                    webView.setInitialScale(100);
+                    webView.setInitialScale(38);
 
                     WebSettings settings = webView.getSettings();
                     settings.setJavaScriptEnabled(true);
@@ -56,22 +56,37 @@ public class WebSurfaceBridge {
                     settings.setLoadWithOverviewMode(true);
                     settings.setSupportZoom(false);
                     settings.setBuiltInZoomControls(false);
+                    settings.setTextZoom(100);
                     settings.setUserAgentString(
-                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
                     );
 
                     webView.setWebViewClient(new WebViewClient() {
                         @Override
                         public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                            if (url == null) return true;
+                            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                                return true;
+                            }
                             currentUrl = url;
                             return false;
                         }
 
                         @Override
                         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-                            if (url != null && !url.isEmpty()) {
+                            if (url != null && url.startsWith("http")) {
                                 currentUrl = url;
                             }
+                            view.onResume();
+                        }
+
+                        @Override
+                        public void onPageFinished(WebView view, String url) {
+                            view.setInitialScale(38);
+                            view.evaluateJavascript(
+                                "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=1280,initial-scale=0.667,maximum-scale=0.667,user-scalable=no';})();",
+                                null
+                            );
                             view.onResume();
                         }
                     });
