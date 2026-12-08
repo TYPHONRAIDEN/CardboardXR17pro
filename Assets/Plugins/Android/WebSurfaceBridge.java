@@ -6,16 +6,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.media.AudioManager;
 import android.os.SystemClock;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.FrameLayout;
 
 import java.nio.ByteBuffer;
 
@@ -29,8 +25,6 @@ public class WebSurfaceBridge {
     private volatile byte[] latestFrame;
     private volatile boolean hasFrame = false;
     private volatile String currentUrl;
-    private FrameLayout overlayContainer;
-    private boolean overlayOpen = false;
 
     public WebSurfaceBridge(final Activity activity, final int width, final int height, final String initialUrl) {
         this.activity = activity;
@@ -52,7 +46,7 @@ public class WebSurfaceBridge {
 
                     webView = new WebView(activity);
                     webView.setBackgroundColor(0xFF10141C);
-                    webView.setInitialScale(65);
+                    webView.setInitialScale(100);
 
                     WebSettings settings = webView.getSettings();
                     settings.setJavaScriptEnabled(true);
@@ -62,6 +56,9 @@ public class WebSurfaceBridge {
                     settings.setLoadWithOverviewMode(true);
                     settings.setSupportZoom(false);
                     settings.setBuiltInZoomControls(false);
+                    settings.setUserAgentString(
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                    );
 
                     webView.setWebViewClient(new WebViewClient() {
                         @Override
@@ -93,8 +90,7 @@ public class WebSurfaceBridge {
             }
         });
     }
-
-        public void requestFrame() {
+    public void requestFrame() {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -127,7 +123,6 @@ public class WebSurfaceBridge {
         });
     }
 
-
     public boolean hasNewFrame() {
         return hasFrame;
     }
@@ -135,65 +130,6 @@ public class WebSurfaceBridge {
     public byte[] consumeFrame() {
         hasFrame = false;
         return latestFrame;
-    }
-        public void toggleVideoOverlay() {
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (webView == null) return;
-                ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
-                if (!overlayOpen) {
-                    overlayContainer = new FrameLayout(activity);
-                    overlayContainer.setBackgroundColor(0xE6080A0F);
-
-                    if (webView.getParent() instanceof ViewGroup) {
-                        ((ViewGroup) webView.getParent()).removeView(webView);
-                    }
-                    FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    );
-                    webParams.setMargins(24, 68, 24, 24);
-                    overlayContainer.addView(webView, webParams);
-
-                    Button closeBtn = new Button(activity);
-                    closeBtn.setText("Back to 3D VR");
-                    closeBtn.setTextColor(0xFFFFFFFF);
-                    closeBtn.setBackgroundColor(0xFF2563EB);
-                    closeBtn.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            toggleVideoOverlay();
-                        }
-                    });
-                    FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    );
-                    btnParams.gravity = Gravity.TOP | Gravity.END;
-                    btnParams.setMargins(0, 10, 24, 0);
-                    overlayContainer.addView(closeBtn, btnParams);
-
-                    decor.addView(overlayContainer, new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    ));
-                    webView.onResume();
-                    overlayOpen = true;
-                } else {
-                    if (overlayContainer != null) {
-                        overlayContainer.removeView(webView);
-                        decor.removeView(overlayContainer);
-                        overlayContainer = null;
-                    }
-                    int wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY);
-                    int hSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY);
-                    webView.measure(wSpec, hSpec);
-                    webView.layout(0, 0, width, height);
-                    overlayOpen = false;
-                }
-            }
-        });
     }
 
     public void loadUrl(final String url) {
@@ -261,33 +197,6 @@ public class WebSurfaceBridge {
         });
     }
 
-    private volatile String extractedVideoUrl = "";
-
-    public void queryActiveVideoStream() {
-        extractedVideoUrl = "";
-        activity.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (webView == null) return;
-                webView.evaluateJavascript(
-                    "(function(){var v=document.querySelector('video');if(!v)return '';var u=v.currentSrc||v.src||'';if(u&&!u.startsWith('blob:')){v.pause();return u;}return '';})()",
-                    new android.webkit.ValueCallback<String>() {
-                        @Override
-                        public void onReceiveValue(String value) {
-                            if (value != null && value.length() > 2) {
-                                extractedVideoUrl = value.replace("\"", "");
-                            }
-                        }
-                    }
-                );
-            }
-        });
-    }
-
-    public String getExtractedVideoUrl() {
-        return extractedVideoUrl;
-    }
-    
     public String getCurrentUrl() {
         return currentUrl;
     }
@@ -297,12 +206,6 @@ public class WebSurfaceBridge {
             @Override
             public void run() {
                 try {
-                    if (overlayContainer != null) {
-                        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
-                        overlayContainer.removeView(webView);
-                        decor.removeView(overlayContainer);
-                        overlayContainer = null;
-                    }
                     if (webView != null) {
                         webView.destroy();
                         webView = null;
